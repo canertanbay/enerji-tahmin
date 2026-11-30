@@ -1,0 +1,6 @@
+venv/
+.vs/
+.env
+__pycache__/
+*.pyc
+*.png
