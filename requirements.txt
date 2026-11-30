@@ -4,5 +4,4 @@ numpy
 prophet
 scikit-learn
 openpyxl
-pydeck
 requests

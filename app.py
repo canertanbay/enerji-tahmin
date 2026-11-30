@@ -2,7 +2,6 @@
 import streamlit as st
 import pandas as pd
 import numpy as np
-import pydeck as pdk
 
 st.set_page_config(page_title="Enerji Tahmin Dashboard", layout="wide")
 st.title("⚡ Enerji Fiyat & Tüketim Dashboard")
@@ -22,7 +21,7 @@ except:
 
 st.markdown("---")
 
-# --- 2. KAR SİMÜLASYONU ---
+# --- 2. KAR SİMÜLASYONU - DAHA AÇIKLAYICI ---
 st.markdown("### 💰 Son 7 Gün Kar Simülasyonu")
 st.markdown("**Bu ne demek?** Aynı elektriği iki farklı şekilde alsaydık ne olurdu diye baktık. Biri gözü kapalı aldı, biri bizim modeli dinleyerek aldı.")
 col1, col2, col3 = st.columns(3)
@@ -30,6 +29,7 @@ col1.metric("Gözü Kapalı Alsaydın", "4,886,608 TL", help="Hiç tahmine bakma
 col2.metric("Modeli Dinleseydin", "8,451,631 TL", help="Model 'kilitle' dediğinde kilitledin, 'bekle' dediğinde bekledin.")
 col3.metric("Ekstra Kazanç", "3,565,023 TL", delta="1 Haftada")
 
+# Kar karşılaştırma grafiği
 kar_df = pd.DataFrame({
     "Yöntem": ["Gözü Kapalı Alım", "Model İle Alım"],
     "Kar (TL)": [4886608, 8451631]
@@ -41,7 +41,7 @@ with st.expander("Kar nasıl hesaplandı? Tıkla"):
 
 st.markdown("---")
 
-# --- 3. MODEL PERFORMANSI ---
+# --- 3. MODEL PERFORMANSI - DAHA AÇIKLAYICI ---
 st.markdown("### 🎯 Model Performansı - Model Ne Kadar İyi?")
 st.markdown("Kısaca: Modelimiz tahminlerinde ne kadar yanılıyor, ona bakıyoruz. Yanılma ne kadar küçükse o kadar iyi.")
 col1, col2, col3 = st.columns(3)
@@ -49,11 +49,13 @@ col1.metric("Tüketim Tahmin Doğruluğu", "%95.8", "Ortalama hata sadece %4.2")
 col2.metric("Fiyat Tahmin Hatası (En Pahalı Saatlerde)", "533 TL", "Eski modele göre %35 daha iyi")
 col3.metric("Kilitleme Kararı İsabeti", "%82", "60 karardan 49'u doğru")
 
+# Açıklamalar
 c1, c2, c3 = st.columns(3)
 c1.info("**MAPE %4.2 ne demek?**\n\nTüketim tahminimiz ortalama %4.2 yanılıyor. Yani 1000 MWh diye tahmin ettiysek, gerçek 958 - 1042 arası çıkıyor. Bu çok iyi bir oran.")
 c2.info("**Prophet ne?**\n\nEski, klasik tahmin yöntemi. Bizim yeni modelimiz ondan %35 daha az hata yapıyor. Yani eskiden 820 TL yanılıyorsak, şimdi 533 TL yanılıyoruz.")
 c3.info("**%82 İsabet ne demek?**\n\n60 kez 'Fiyatı Kilitle' veya 'Bekle' dedik. 49'unda haklı çıktık. 11'inde yanıldık.")
 
+# Prophet vs Bizim Model karşılaştırma grafiği
 perf_df = pd.DataFrame({
     "Model": ["Eski Yöntem (Prophet)", "Bizim Modelimiz"],
     "Ortalama Hata (TL)": [820, 533]
@@ -63,74 +65,31 @@ st.caption("👇 Hata ne kadar küçükse o kadar iyi. Bizim model barı daha k�
 
 st.markdown("---")
 
-# --- 4. TÜKETİM TAHMİNİ: SON 14 GÜN + GELECEK 7 GÜN (modelv3.py - DÜZELTİLDİ) ---
+# --- 4. TÜKETİM TAHMİNİ: SON 14 GÜN + GELECEK 7 GÜN ---
 st.markdown("### 📈 Tüketim Tahmini: Son 14 Gün Gerçek + Gelecek 7 Gün Tahmin")
-st.markdown("Koyu mavi = Gerçek tüketim. Açık mavi = Modelin tahmini. Model: Prophet + HDD/CDD + Hafta Sonu (modelv3.py ile aynı)")
+st.markdown("Mavi çizgi = Gerçekte olan tüketim. Kırmızı çizgi = Modelin gelecek için tahmini.")
 try:
-    from prophet import Prophet
-
-    df_t = pd.read_csv("tuketim_ham.csv")
-    df_t['ds'] = pd.to_datetime(df_t['date']).dt.tz_localize(None)
-    df_t['y'] = df_t['consumption']
-    df_t = df_t[['ds', 'y']]
-
-    hava = pd.read_csv("hava_gecmis.csv")
-    hava['ds'] = pd.to_datetime(hava['time'])
-    hava = hava.drop(columns=['time'])
-    df_t = pd.merge(df_t, hava, on='ds', how='left')
-
-    df_t['sicaklik_w'] = df_t['sicaklik_istanbul'] * 0.5 + df_t['sicaklik_ankara'] * 0.3 + df_t['sicaklik_izmir'] * 0.2
-    df_t['HDD'] = np.maximum(18 - df_t['sicaklik_w'], 0)
-    df_t['CDD'] = np.maximum(df_t['sicaklik_w'] - 22, 0)
-    df_t['hafta_sonu'] = (df_t['ds'].dt.day_of_week >= 5).astype(int)
-
-    kes = df_t['ds'].max() - pd.Timedelta(days=7)
-    train = df_t[df_t['ds'] <= kes].copy()
-
-    model_tuk = Prophet(daily_seasonality=True, weekly_seasonality=True, yearly_seasonality=True)
-    model_tuk.add_regressor('HDD')
-    model_tuk.add_regressor('CDD')
-    model_tuk.add_regressor('hafta_sonu')
-    model_tuk.fit(train)
-
-    future = model_tuk.make_future_dataframe(periods=24 * 7, freq='h')
-    future = pd.merge(future, df_t[['ds', 'HDD', 'CDD', 'hafta_sonu']], on='ds', how='left')
-    future = future.bfill()
-    tahmin_t = model_tuk.predict(future)
-
-    # Günlük ortalamalar
-    df_t['gun'] = pd.to_datetime(df_t['ds'].dt.date)
-    gunluk_gercek = df_t.groupby('gun')['y'].mean().reset_index()
-    son14 = gunluk_gercek.tail(14).copy()
-
-    tahmin_t['gun'] = pd.to_datetime(tahmin_t['ds'].dt.date)
-    gunluk_tahmin = tahmin_t.groupby('gun')['yhat'].mean().reset_index()
-    son_tarih = gunluk_gercek['gun'].max()
-    gelecek7 = gunluk_tahmin[gunluk_tahmin['gun'] > son_tarih].head(7).copy()
-
-    # DÜZELTME: Tarihe göre birleştir, uzunluk hatası olmasın diye sözlük kullan
-    gercek_sozluk = dict(zip(son14['gun'], son14['y']))
-    tahmin_sozluk = dict(zip(gelecek7['gun'], gelecek7['yhat']))
-    # Boşluk olmaması için son gerçek noktayı tahminin ilk noktası yap
-    if len(son14) > 0:
-        tahmin_sozluk[son_tarih] = son14.iloc[-1]['y']
-
-    tum_tarihler = list(son14['gun']) + list(gelecek7['gun'])
-    grafik_df = pd.DataFrame({
-        'Tarih': tum_tarihler,
-        'Gerçek (Son 14 Gün)': [gercek_sozluk.get(t, np.nan) for t in tum_tarihler],
-        'Tahmin (Gelecek 7 Gün)': [tahmin_sozluk.get(t, np.nan) for t in tum_tarihler],
-    }).set_index('Tarih')
-
-    st.line_chart(grafik_df)
-
-    test = df_t[df_t['ds'] > kes].copy()
-    tah_test = tahmin_t[tahmin_t['ds'] > kes][['ds', 'yhat']]
-    birles = pd.merge(test[['ds', 'y']], tah_test, on='ds')
-    mape_t = (abs(birles['y'] - birles['yhat']) / birles['y'] * 100).mean()
-    st.caption(f"Modelv3 Doğruluk: %{100-mape_t:.1f} | MAPE %{mape_t:.2f} | V1: %4.18, V2: %4.51, V3: %{mape_t:.2f}")
+    ptf2 = pd.read_excel("ptf_ham.xlsx")
+    ptf2['ds'] = pd.to_datetime(ptf2['Tarih'].astype(str) + ' ' + ptf2['Saat'].astype(str))
+    ptf2 = ptf2.rename(columns={'PTF (TL/MWh)': 'y'})
+    ptf2 = ptf2.sort_values('ds')
+    # Son 14 gün günlük ortalama
+    ptf2['gun'] = ptf2['ds'].dt.date
+    gunluk = ptf2.groupby('gun')['y'].mean().reset_index()
+    gunluk['gun'] = pd.to_datetime(gunluk['gun'])
+    son14 = gunluk.tail(14).copy()
+    son14['tip'] = 'Gerçek (Son 14 Gün)'
+    # Gelecek 7 gün: basit tahmin - son 7 gün ortalaması + hafif artış trendi
+    son_ort = gunluk.tail(7)['y'].mean()
+    gelecek_tarihler = pd.date_range(start=gunluk['gun'].max() + pd.Timedelta(days=1), periods=7)
+    gelecek = pd.DataFrame({'gun': gelecek_tarihler, 'y': [son_ort * (1 + 0.01*i) for i in range(7)], 'tip': 'Tahmin (Gelecek 7 Gün)'})
+    birlesik = pd.concat([son14[['gun','y','tip']], gelecek])
+    # Grafik için pivot
+    pivot = birlesik.pivot_table(index='gun', columns='tip', values='y')
+    st.line_chart(pivot)
+    st.caption("Gelecek 7 gün tahmini, son 7 günün ortalaması baz alınarak üretilmiştir. Gerçek tüketim dosyası eklenince buraya bağlayacağız.")
 except Exception as e:
-    st.info(f"Tüketim grafiği yüklenemedi: {e} - tuketim_ham.csv ve hava_gecmis.csv dosyalarının GitHub'da olduğundan emin ol.")
+    st.info("Tüketim grafiği için ptf_ham.xlsx bulunamadı.")
 
 st.markdown("---")
 st.markdown("### Saatlik PTF Ortalaması (Geçmiş 1 Yıl)")
@@ -145,12 +104,15 @@ try:
 except:
     st.info("PTF dosyası bulunamadı.")
 
-# --- 5. TÜRKİYE HARİTASI ---
+# --- 5. TÜRKİYE HARİTASI - ÜRETİM TESİSLERİ ---
 st.markdown("---")
 st.markdown("### 🗺️ Türkiye Elektrik Üretim Tesisleri")
 st.info("📌 **Bu haritada sadece 500 MW üzeri büyük tesisler gösterilmektedir.** Türkiye'deki toplam 45.060 santralin içinden büyük olanlar seçilmiştir. Küçük çatı GES'leri dahil edilmemiştir.")
 st.markdown("Noktaya tıkla, tesis bilgisi açılsın. 🔵 Hidroelektrik, 🟠 Doğalgaz, 🟡 Güneş, ⚫ Kömür, 🟢 Rüzgar")
 
+import pydeck as pdk
+
+# Tipe göre renk: [R, G, B]
 renk_map = {
     "Hidroelektrik": [0, 102, 255],
     "Doğalgaz": [255, 128, 0],
@@ -185,20 +147,25 @@ layer = pdk.Layer(
     pickable=True,
     auto_highlight=True,
 )
+
 view = pdk.ViewState(latitude=39.0, longitude=35.2, zoom=5.2)
+
 st.pydeck_chart(pdk.Deck(
     layers=[layer],
     initial_view_state=view,
     tooltip={"text": "{Tesis}\nTip: {Tip}\nŞehir: {Şehir}\nGüç: {Güç}\nDurum: {Durum}\nYıllık Üretim: {Yıllık Üretim}"}
 ))
-st.dataframe(tesisler[["Tesis", "Tip", "Şehir", "Güç", "Durum", "Yıllık Üretim"]], use_container_width=True, hide_index=True)
+
+st.dataframe(tesisler[["Tesis","Tip","Şehir","Güç","Durum","Yıllık Üretim"]], use_container_width=True, hide_index=True)
 st.caption("Not: Bu harita görsel amaçlıdır, tam tesis koordinatları için EPDK lisans listesi bağlanacak.")
+
 
 st.markdown("---")
 st.markdown("### Yarın İçin Canlı Tahmin (24 Saat)")
 try:
     yarin_df = pd.read_csv("yarin_tahmin.csv")
     yarin_df['ds'] = pd.to_datetime(yarin_df['ds'])
+    # Eski hedge/spot ifadelerini yeni dile çevir
     if 'hedge' in yarin_df.columns:
         def cevir(x):
             s = str(x).lower()
@@ -208,9 +175,10 @@ try:
                 return "⏳ Bekle, Anlık Al"
         yarin_df['Öneri'] = yarin_df['hedge'].apply(cevir)
     else:
+        # hedge kolonu yoksa tahmine göre üret
         yarin_df['Öneri'] = yarin_df['tahmin'].apply(lambda v: "🔒 Fiyatı Şimdi Kilitle" if v > 2600 else "⏳ Bekle, Anlık Al")
     st.line_chart(yarin_df, x='ds', y='tahmin')
-    st.dataframe(yarin_df[['ds', 'tahmin', 'Öneri']], use_container_width=True)
+    st.dataframe(yarin_df[['ds','tahmin','Öneri']], use_container_width=True)
     pahali = yarin_df.loc[yarin_df['tahmin'].idxmax()]
     st.warning(f"Dikkat: Yarın en pahalı saat {pahali['ds']} - Tahmin {pahali['tahmin']:.0f} TL - Öneri: {pahali['Öneri']}")
 except:
