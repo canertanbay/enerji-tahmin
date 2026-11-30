@@ -122,7 +122,7 @@ tesisler = pd.DataFrame([
     {"Tesis": "İzmir Aliağa RES", "lat": 38.799, "lon": 26.972, "Tip": "Rüzgar", "Güç": "600 MW"},
     {"Tesis": "Kayseri Erciyes RES", "lat": 38.535, "lon": 35.375, "Tip": "Rüzgar", "Güç": "150 MW"},
 ])
-st.map(tesisler, latitude="lat", longitude="lon", size=120, color="Tip")
+st.map(tesisler, latitude="lat", longitude="lon")
 st.dataframe(tesisler, use_container_width=True)
 st.caption("Not: Bu harita görsel amaçlıdır, tam tesis koordinatları için EPDK lisans listesi bağlanacak.")
 
