@@ -107,6 +107,7 @@ except:
 # --- 5. TÜRKİYE HARİTASI - ÜRETİM TESİSLERİ ---
 st.markdown("---")
 st.markdown("### 🗺️ Türkiye Elektrik Üretim Tesisleri")
+st.info("📌 **Bu haritada sadece 500 MW üzeri büyük tesisler gösterilmektedir.** Türkiye'deki toplam 45.060 santralin içinden büyük olanlar seçilmiştir. Küçük çatı GES'leri dahil edilmemiştir.")
 st.markdown("Noktaya tıkla, tesis bilgisi açılsın. 🔵 Hidroelektrik, 🟠 Doğalgaz, 🟡 Güneş, ⚫ Kömür, 🟢 Rüzgar")
 
 import pydeck as pdk
@@ -141,7 +142,8 @@ layer = pdk.Layer(
     data=tesisler,
     get_position=["lon", "lat"],
     get_color="color",
-    get_radius=18000,
+    get_radius=7000,
+    opacity=0.85,
     pickable=True,
     auto_highlight=True,
 )
