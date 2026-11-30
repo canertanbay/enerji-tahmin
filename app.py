@@ -65,34 +65,78 @@ st.caption("👇 Hata ne kadar küçükse o kadar iyi. Bizim model barı daha k�
 
 st.markdown("---")
 
-# --- 4. TÜKETİM TAHMİNİ: SON 14 GÜN + GELECEK 7 GÜN ---
-st.markdown("### 📈 Tüketim Tahmini: Son 14 Gün Gerçek + Gelecek 7 Gün Tahmin")
-st.markdown("Mavi çizgi = Gerçekte olan tüketim. Kırmızı çizgi = Modelin gelecek için tahmini.")
-try:
-    ptf2 = pd.read_excel("ptf_ham.xlsx")
-    ptf2['ds'] = pd.to_datetime(ptf2['Tarih'].astype(str) + ' ' + ptf2['Saat'].astype(str))
-    ptf2 = ptf2.rename(columns={'PTF (TL/MWh)': 'y'})
-    ptf2 = ptf2.sort_values('ds')
-    # Son 14 gün günlük ortalama
-    ptf2['gun'] = ptf2['ds'].dt.date
-    gunluk = ptf2.groupby('gun')['y'].mean().reset_index()
-    gunluk['gun'] = pd.to_datetime(gunluk['gun'])
-    son14 = gunluk.tail(14).copy()
-    son14['tip'] = 'Gerçek (Son 14 Gün)'
-    # Gelecek 7 gün: basit tahmin - son 7 gün ortalaması + hafif artış trendi
-    son_ort = gunluk.tail(7)['y'].mean()
-    gelecek_tarihler = pd.date_range(start=gunluk['gun'].max() + pd.Timedelta(days=1), periods=7)
-    gelecek = pd.DataFrame({'gun': gelecek_tarihler, 'y': [son_ort * (1 + 0.01*i) for i in range(7)], 'tip': 'Tahmin (Gelecek 7 Gün)'})
-    birlesik = pd.concat([son14[['gun','y','tip']], gelecek])
-    # Grafik için pivot
-    pivot = birlesik.pivot_table(index='gun', columns='tip', values='y')
-    st.line_chart(pivot)
-    st.caption("Gelecek 7 gün tahmini, son 7 günün ortalaması baz alınarak üretilmiştir. Gerçek tüketim dosyası eklenince buraya bağlayacağız.")
-except Exception as e:
-    st.info("Tüketim grafiği için ptf_ham.xlsx bulunamadı.")
 
-st.markdown("---")
-st.markdown("### Saatlik PTF Ortalaması (Geçmiş 1 Yıl)")
+# --- 4. TÜKETİM TAHMİNİ: SON 14 GÜN + GELECEK 7 GÜN (modelv3.py) ---
+st.markdown("### 📈 Tüketim Tahmini: Son 14 Gün Gerçek + Gelecek 7 Gün Tahmin")
+st.markdown("Koyu mavi = Gerçek tüketim. Açık mavi = Modelin tahmini. Model: Prophet + HDD/CDD + Hafta Sonu (modelv3.py ile aynı)")
+try:
+    from prophet import Prophet
+
+    df_t = pd.read_csv("tuketim_ham.csv")
+    df_t['ds'] = pd.to_datetime(df_t['date']).dt.tz_localize(None)
+    df_t['y'] = df_t['consumption']
+    df_t = df_t[['ds','y']]
+
+    hava = pd.read_csv("hava_gecmis.csv")
+    hava['ds'] = pd.to_datetime(hava['time'])
+    hava = hava.drop(columns=['time'])
+    df_t = pd.merge(df_t, hava, on='ds', how='left')
+
+    # Ağırlıklı sıcaklık: İstanbul %50, Ankara %30, İzmir %20
+    df_t['sicaklik_w'] = df_t['sicaklik_istanbul']*0.5 + df_t['sicaklik_ankara']*0.3 + df_t['sicaklik_izmir']*0.2
+    df_t['HDD'] = np.maximum(18 - df_t['sicaklik_w'], 0)
+    df_t['CDD'] = np.maximum(df_t['sicaklik_w'] - 22, 0)
+    df_t['hafta_sonu'] = (df_t['ds'].dt.day_of_week >= 5).astype(int)
+
+    kes = df_t['ds'].max() - pd.Timedelta(days=7)
+    train = df_t[df_t['ds'] <= kes].copy()
+
+    model_tuk = Prophet(daily_seasonality=True, weekly_seasonality=True, yearly_seasonality=True)
+    model_tuk.add_regressor('HDD')
+    model_tuk.add_regressor('CDD')
+    model_tuk.add_regressor('hafta_sonu')
+    model_tuk.fit(train)
+
+    future = model_tuk.make_future_dataframe(periods=24*7, freq='h')
+    future = pd.merge(future, df_t[['ds','HDD','CDD','hafta_sonu']], on='ds', how='left')
+    future = future.bfill()
+    tahmin_t = model_tuk.predict(future)
+
+    # Son 14 gün gerçek - günlük ortalama
+    df_t['gun'] = df_t['ds'].dt.date
+    gunluk_gercek = df_t.groupby('gun')['y'].mean().reset_index()
+    gunluk_gercek['gun'] = pd.to_datetime(gunluk_gercek['gun'])
+    son14 = gunluk_gercek.tail(14).copy()
+
+    # Gelecek 7 gün tahmin - günlük ortalama
+    tahmin_t['gun'] = tahmin_t['ds'].dt.date
+    gunluk_tahmin = tahmin_t.groupby('gun')['yhat'].mean().reset_index()
+    gunluk_tahmin['gun'] = pd.to_datetime(gunluk_tahmin['gun'])
+    # Sadece son tarihten sonraki 7 gün
+    son_tarih = gunluk_gercek['gun'].max()
+    gelecek7 = gunluk_tahmin[gunluk_tahmin['gun'] > son_tarih].head(7).copy()
+
+    # Boşluk olmaması için: son gerçek noktayı tahmin serisinin başına da ekle
+    baglanti = pd.DataFrame({'gun': [son_tarih], 'yhat': [son14.iloc[-1]['y']]})
+    gelecek7_bag = pd.concat([baglanti, gelecek7])
+
+    grafik_df = pd.DataFrame({
+        'Tarih': pd.concat([son14['gun'], gelecek7_bag['gun']]),
+        'Gerçek (Son 14 Gün)': pd.concat([son14['y'], pd.Series([np.nan]*len(gelecek7_bag))]),
+        'Tahmin (Gelecek 7 Gün)': pd.concat([pd.Series([np.nan]*(len(son14)-1)), pd.Series([son14.iloc[-1]['y']]), gelecek7['yhat']]),
+    })
+    grafik_df = grafik_df.set_index('Tarih')
+    st.line_chart(grafik_df, color=["#1f77b4", "#87CEEB"])
+
+    # MAPE hesapla
+    test = df_t[df_t['ds'] > kes].copy()
+    tah_test = tahmin_t[tahmin_t['ds'] > kes][['ds','yhat']]
+    birles = pd.merge(test[['ds','y']], tah_test, on='ds')
+    mape_t = (abs(birles['y'] - birles['yhat']) / birles['y'] * 100).mean()
+    st.caption(f"Modelv3 Doğruluk: %{100-mape_t:.1f} | MAPE %{mape_t:.2f} | V1: %4.18, V2: %4.51, V3: %{mape_t:.2f}")
+except Exception as e:
+    st.info(f"Tüketim grafiği yüklenemedi: {e} - tuketim_ham.csv ve hava_gecmis.csv dosyalarının GitHub'da olduğundan emin ol.")
+
 try:
     ptf = pd.read_excel("ptf_ham.xlsx")
     ptf['ds'] = pd.to_datetime(ptf['Tarih'].astype(str) + ' ' + ptf['Saat'].astype(str))
