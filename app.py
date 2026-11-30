@@ -107,24 +107,56 @@ except:
 # --- 5. TÜRKİYE HARİTASI - ÜRETİM TESİSLERİ ---
 st.markdown("---")
 st.markdown("### 🗺️ Türkiye Elektrik Üretim Tesisleri")
-st.markdown("Harita temsili konumlarla hazırlanmıştır. Tesis tipine göre renklidir: 🔵 Hidroelektrik, 🟠 Doğalgaz, 🟡 Güneş, ⚫ Kömür, 🟢 Rüzgar")
+st.markdown("Noktaya tıkla, tesis bilgisi açılsın. 🔵 Hidroelektrik, 🟠 Doğalgaz, 🟡 Güneş, ⚫ Kömür, 🟢 Rüzgar")
+
+import pydeck as pdk
+
+# Tipe göre renk: [R, G, B]
+renk_map = {
+    "Hidroelektrik": [0, 102, 255],
+    "Doğalgaz": [255, 128, 0],
+    "Güneş": [255, 220, 0],
+    "Kömür": [50, 50, 50],
+    "Rüzgar": [0, 180, 0],
+}
+
 tesisler = pd.DataFrame([
-    {"Tesis": "Atatürk Barajı (HES)", "lat": 37.483, "lon": 38.317, "Tip": "Hidroelektrik", "Güç": "2405 MW"},
-    {"Tesis": "Karakaya Barajı (HES)", "lat": 38.398, "lon": 39.123, "Tip": "Hidroelektrik", "Güç": "1800 MW"},
-    {"Tesis": "Keban Barajı (HES)", "lat": 38.799, "lon": 38.746, "Tip": "Hidroelektrik", "Güç": "1330 MW"},
-    {"Tesis": "Afşin-Elbistan (Kömür)", "lat": 38.336, "lon": 37.041, "Tip": "Kömür", "Güç": "2800 MW"},
-    {"Tesis": "Soma Termik (Kömür)", "lat": 39.188, "lon": 27.609, "Tip": "Kömür", "Güç": "990 MW"},
-    {"Tesis": "Hamithabat (Doğalgaz)", "lat": 41.208, "lon": 27.058, "Tip": "Doğalgaz", "Güç": "1120 MW"},
-    {"Tesis": "Ankara Doğalgaz Çevrim", "lat": 39.920, "lon": 32.854, "Tip": "Doğalgaz", "Güç": "800 MW"},
-    {"Tesis": "Karapınar GES (Güneş)", "lat": 37.715, "lon": 33.546, "Tip": "Güneş", "Güç": "1350 MW"},
-    {"Tesis": "Konya GES", "lat": 37.874, "lon": 32.484, "Tip": "Güneş", "Güç": "500 MW"},
-    {"Tesis": "Çanakkale RES (Rüzgar)", "lat": 40.155, "lon": 26.414, "Tip": "Rüzgar", "Güç": "800 MW"},
-    {"Tesis": "İzmir Aliağa RES", "lat": 38.799, "lon": 26.972, "Tip": "Rüzgar", "Güç": "600 MW"},
-    {"Tesis": "Kayseri Erciyes RES", "lat": 38.535, "lon": 35.375, "Tip": "Rüzgar", "Güç": "150 MW"},
+    {"Tesis": "Atatürk Barajı (HES)", "lat": 37.483, "lon": 38.317, "Tip": "Hidroelektrik", "Güç": "2405 MW", "Şehir": "Şanlıurfa", "Durum": "Aktif", "Yıllık Üretim": "~7.400 GWh"},
+    {"Tesis": "Karakaya Barajı (HES)", "lat": 38.398, "lon": 39.123, "Tip": "Hidroelektrik", "Güç": "1800 MW", "Şehir": "Diyarbakır", "Durum": "Aktif", "Yıllık Üretim": "~3.500 GWh"},
+    {"Tesis": "Keban Barajı (HES)", "lat": 38.799, "lon": 38.746, "Tip": "Hidroelektrik", "Güç": "1330 MW", "Şehir": "Elazığ", "Durum": "Aktif", "Yıllık Üretim": "~6.000 GWh"},
+    {"Tesis": "Afşin-Elbistan (Kömür)", "lat": 38.336, "lon": 37.041, "Tip": "Kömür", "Güç": "2800 MW", "Şehir": "Kahramanmaraş", "Durum": "Aktif", "Yıllık Üretim": "~10.000 GWh"},
+    {"Tesis": "Soma Termik (Kömür)", "lat": 39.188, "lon": 27.609, "Tip": "Kömür", "Güç": "990 MW", "Şehir": "Manisa", "Durum": "Aktif", "Yıllık Üretim": "~5.500 GWh"},
+    {"Tesis": "Hamithabat (Doğalgaz)", "lat": 41.208, "lon": 27.058, "Tip": "Doğalgaz", "Güç": "1120 MW", "Şehir": "Kırklareli", "Durum": "Aktif", "Yıllık Üretim": "~7.000 GWh"},
+    {"Tesis": "Ankara Doğalgaz Çevrim", "lat": 39.920, "lon": 32.854, "Tip": "Doğalgaz", "Güç": "800 MW", "Şehir": "Ankara", "Durum": "Aktif", "Yıllık Üretim": "~4.000 GWh"},
+    {"Tesis": "Karapınar GES (Güneş)", "lat": 37.715, "lon": 33.546, "Tip": "Güneş", "Güç": "1350 MW", "Şehir": "Konya", "Durum": "Aktif", "Yıllık Üretim": "~2.300 GWh"},
+    {"Tesis": "Konya GES", "lat": 37.874, "lon": 32.484, "Tip": "Güneş", "Güç": "500 MW", "Şehir": "Konya", "Durum": "Aktif", "Yıllık Üretim": "~900 GWh"},
+    {"Tesis": "Çanakkale RES (Rüzgar)", "lat": 40.155, "lon": 26.414, "Tip": "Rüzgar", "Güç": "800 MW", "Şehir": "Çanakkale", "Durum": "Aktif", "Yıllık Üretim": "~2.000 GWh"},
+    {"Tesis": "İzmir Aliağa RES", "lat": 38.799, "lon": 26.972, "Tip": "Rüzgar", "Güç": "600 MW", "Şehir": "İzmir", "Durum": "Aktif", "Yıllık Üretim": "~1.500 GWh"},
+    {"Tesis": "Kayseri Erciyes RES", "lat": 38.535, "lon": 35.375, "Tip": "Rüzgar", "Güç": "150 MW", "Şehir": "Kayseri", "Durum": "Aktif", "Yıllık Üretim": "~350 GWh"},
 ])
-st.map(tesisler, latitude="lat", longitude="lon")
-st.dataframe(tesisler, use_container_width=True)
+tesisler['color'] = tesisler['Tip'].map(renk_map)
+
+layer = pdk.Layer(
+    "ScatterplotLayer",
+    data=tesisler,
+    get_position=["lon", "lat"],
+    get_color="color",
+    get_radius=18000,
+    pickable=True,
+    auto_highlight=True,
+)
+
+view = pdk.ViewState(latitude=39.0, longitude=35.2, zoom=5.2)
+
+st.pydeck_chart(pdk.Deck(
+    layers=[layer],
+    initial_view_state=view,
+    tooltip={"text": "{Tesis}\nTip: {Tip}\nŞehir: {Şehir}\nGüç: {Güç}\nDurum: {Durum}\nYıllık Üretim: {Yıllık Üretim}"}
+))
+
+st.dataframe(tesisler[["Tesis","Tip","Şehir","Güç","Durum","Yıllık Üretim"]], use_container_width=True, hide_index=True)
 st.caption("Not: Bu harita görsel amaçlıdır, tam tesis koordinatları için EPDK lisans listesi bağlanacak.")
+
 
 st.markdown("---")
 st.markdown("### Yarın İçin Canlı Tahmin (24 Saat)")
