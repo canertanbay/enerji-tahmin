@@ -58,7 +58,15 @@ ank = hava_cek(39.93, 32.86)
 izm = hava_cek(38.42, 27.14)
 
 # 3. D+2 - 24 saat (YARIN DEGIL, OBUR GUN)
-hedef = pd.Timestamp.now(tz='Europe/Istanbul').normalize() + pd.Timedelta(days=2)
+simdi = pd.Timestamp.now(tz='Europe/Istanbul')
+if simdi.hour < 13:
+    # Saat 13:00'ten once, D+1 (yarin) tahmin et
+    hedef = simdi.normalize() + pd.Timedelta(days=1)
+    print("Saat 13:00 oncesi, D+1 (yarin) tahmin ediliyor...")
+else:
+    # Saat 13:00 gecti, D+2 (obur gun) tahmin et
+    hedef = simdi.normalize() + pd.Timedelta(days=2)
+    print("Saat 13:00 sonrasi, D+2 (obur gun) tahmin ediliyor...")
 saatler = pd.date_range(hedef, periods=24, freq='h', tz='Europe/Istanbul').tz_localize(None)
 fut = pd.DataFrame({'ds': saatler})
 fut = fut.merge(ist.rename(columns={'time':'ds','temperature_2m':'sicaklik_istanbul','wind_speed_10m':'ruzgar_istanbul'}), on='ds', how='left')
