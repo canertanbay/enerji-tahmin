@@ -4,7 +4,7 @@ import requests
 from prophet import Prophet
 from sklearn.ensemble import HistGradientBoostingRegressor
 
-print("Yarin icin tahmin hazirlaniyor...")
+print("D+2 icin tahmin hazirlaniyor...")
 
 # 1. Gecmis veri + model
 ptf = pd.read_excel("ptf_ham.xlsx")
@@ -44,9 +44,9 @@ hgb.fit(df[features], df['residual'])
 prophet_tuk = Prophet(daily_seasonality=True, weekly_seasonality=True, yearly_seasonality=True)
 prophet_tuk.fit(df[['ds','tuketim']].rename(columns={'tuketim':'y'}))
 
-# 2. Canli hava tahmini - Open-Meteo
+# 2. Canli hava tahmini - Open-Meteo - D+2 ICIN 3 GUN LAZIM
 def hava_cek(lat, lon):
-    url = f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&hourly=temperature_2m,wind_speed_10m&forecast_days=2&timezone=Europe%2FIstanbul"
+    url = f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&hourly=temperature_2m,wind_speed_10m&forecast_days=3&timezone=Europe%2FIstanbul"
     r = requests.get(url).json()
     h = pd.DataFrame(r['hourly'])
     h['time'] = pd.to_datetime(h['time'])
@@ -57,9 +57,9 @@ ist = hava_cek(41.01, 28.98)
 ank = hava_cek(39.93, 32.86)
 izm = hava_cek(38.42, 27.14)
 
-# 3. Yarin 24 saat
-yarin = pd.Timestamp.now(tz='Europe/Istanbul').normalize() + pd.Timedelta(days=1)
-saatler = pd.date_range(yarin, periods=24, freq='h', tz='Europe/Istanbul').tz_localize(None)
+# 3. D+2 - 24 saat (YARIN DEGIL, OBUR GUN)
+hedef = pd.Timestamp.now(tz='Europe/Istanbul').normalize() + pd.Timedelta(days=2)
+saatler = pd.date_range(hedef, periods=24, freq='h', tz='Europe/Istanbul').tz_localize(None)
 fut = pd.DataFrame({'ds': saatler})
 fut = fut.merge(ist.rename(columns={'time':'ds','temperature_2m':'sicaklik_istanbul','wind_speed_10m':'ruzgar_istanbul'}), on='ds', how='left')
 fut = fut.merge(ank.rename(columns={'time':'ds','temperature_2m':'sicaklik_ankara','wind_speed_10m':'ruzgar_ankara'}), on='ds', how='left')
@@ -73,14 +73,25 @@ fut['saat'] = fut['ds'].dt.hour
 fut['hafta_gunu'] = fut['ds'].dt.day_of_week
 fut['tuketim'] = prophet_tuk.predict(fut[['ds']])['yhat']
 son_veri = df.set_index('ds')['y']
-fut['lag_24'] = [son_veri.get(d - pd.Timedelta(hours=24), son_veri.iloc[-1]) for d in fut['ds']]
+
+# D+2 DUZELTMESI: lag_24 = D+1 fiyati, excel'de yoksa bugunun (D+0) ayni saatini kullan
+def lag_bul(d, saat_farki):
+    v = son_veri.get(d - pd.Timedelta(hours=saat_farki), None)
+    if v is None or pd.isna(v):
+        # D+1 yoksa 48 saat oncesine (bugune) dus
+        v = son_veri.get(d - pd.Timedelta(hours=48), son_veri.iloc[-1])
+    return v
+
+fut['lag_24'] = [lag_bul(d, 24) for d in fut['ds']]
 fut['lag_168'] = [son_veri.get(d - pd.Timedelta(hours=168), son_veri.iloc[-1]) for d in fut['ds']]
 fut['yhat'] = prophet.predict(fut[['ds']])['yhat']
 fut['tahmin'] = fut['yhat'] + hgb.predict(fut[features])
-fut['hedge'] = np.where(fut['tahmin'] > 3000, 'HEDGE YAP', 'SPOT AL')
+# Dashboard ile ayni esik: 2600 (eskiden 3000 idi, tutarsizdi)
+fut['hedge'] = np.where(fut['tahmin'] > 2600, 'HEDGE YAP', 'SPOT AL')
 
 fut_out = fut[['ds','saat','sicaklik_w','tuketim','tahmin','hedge']].copy()
 fut_out.to_csv("yarin_tahmin.csv", index=False)
 print(fut_out.to_string(index=False))
-print("\nYarin en pahali saat:", fut_out.loc[fut_out['tahmin'].idxmax(), 'ds'], f"{fut_out['tahmin'].max():.0f} TL")
-print("Kaydedildi: yarin_tahmin.csv")
+print(f"\nD+2 ({hedef.date()}) en pahali saat:", fut_out.loc[fut_out['tahmin'].idxmax(), 'ds'], f"{fut_out['tahmin'].max():.0f} TL")
+print(f"D+2 ortalama: {fut_out['tahmin'].mean():.0f} TL")
+print("Kaydedildi: yarin_tahmin.csv - Artik D+2 tahmini tutuyor")

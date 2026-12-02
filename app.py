@@ -6,20 +6,20 @@ import numpy as np
 st.set_page_config(page_title="Enerji Tahmin Dashboard", layout="wide")
 st.title("⚡ Enerji Fiyat & Tüketim Dashboard")
 
-# --- 1. GÜNLÜK ÖNERİ KUTUSU ---
-st.markdown("### 📢 Bugünkü Öneri")
+# --- 1. GÜNLÜK ÖNERİ KUTUSU - D+2 MANTIĞI ---
+st.markdown("### 📢 Bugünkü Öneri - D+2 İçin")
+st.caption("D+1 fiyatı EPİAŞ tarafından dün açıklandı, o tahmin değil. Biz D+2'yi tahmin ediyoruz.")
 try:
-    yarin_df_oneri = pd.read_csv("yarin_tahmin.csv")
+    yarin_df_oneri = pd.read_csv("yarin_tahmin.csv") # Bu dosya artık D+2 tahminini tutacak
     ort_tahmin = yarin_df_oneri['tahmin'].mean()
     en_pahali_tahmin = yarin_df_oneri['tahmin'].max()
+    hedef_tarih = pd.to_datetime(yarin_df_oneri['ds'].iloc[0]).strftime('%d %B')
     if ort_tahmin > 2600:
-        st.error(f"🔒 **FİYATI ŞİMDİ KİLİTLE**\n\nYarın ortalama fiyat **{ort_tahmin:.0f} TL** bekleniyor. Fiyat yüksek kalacak. Bugünden alırsan kendini garantiye alırsın. En pahalı saatte {en_pahali_tahmin:.0f} TL'ye kadar çıkabilir.")
+        st.error(f"🔒 **{hedef_tarih} İÇİN FİYATI ŞİMDİ KİLİTLE**\n\nD+2 tahmini ortalama **{ort_tahmin:.0f} TL**. Bu fiyat henüz açıklanmadı, 13:00'te açıklanacak. Yüksek bekleniyor, bugünden kilitlersen garantiye alırsın.")
     else:
-        st.success(f"⏳ **BEKLE, ANLIK AL**\n\nYarın ortalama fiyat **{ort_tahmin:.0f} TL** bekleniyor. Fiyat uygun. Acele etme, piyasadan anlık al, daha ucuza gelebilir.")
+        st.success(f"⏳ **{hedef_tarih} İÇİN BEKLE, ANLIK AL**\n\nD+2 tahmini ortalama **{ort_tahmin:.0f} TL**. Bu fiyat henüz açıklanmadı. Uygun bekleniyor, bekle.")
 except:
-    st.info("⏳ **BEKLE, ANLIK AL**\n\nHenüz yarın için tahmin üretilmedi.")
-
-st.markdown("---")
+    st.info("⏳ **BEKLE, ANLIK AL**\n\nHenüz D+2 için tahmin üretilmedi.")
 
 # --- 2. KAR SİMÜLASYONU - DAHA AÇIKLAYICI ---
 st.markdown("### 💰 Son 7 Gün Kar Simülasyonu")
@@ -161,7 +161,8 @@ st.caption("Not: Bu harita görsel amaçlıdır, tam tesis koordinatları için 
 
 
 st.markdown("---")
-st.markdown("### Yarın İçin Canlı Tahmin (24 Saat)")
+st.markdown("### D+2 İçin Tahmin (24 Saat) - Henüz Açıklanmadı")
+st.caption("Bu grafik yarın değil, öbür gün içindir. Yarınki fiyat zaten EPİAŞ'ta belli.")
 try:
     yarin_df = pd.read_csv("yarin_tahmin.csv")
     yarin_df['ds'] = pd.to_datetime(yarin_df['ds'])
