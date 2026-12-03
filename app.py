@@ -40,69 +40,16 @@ hedef_str = hedef_tarih.strftime('%d %B %Y')
 bugun_baslangic = pd.Timestamp(simdi.date())
 
 # --- VERI ---
-# --- VERI: ONCE CANLI EPIAS, OLMAZSA EXCEL ---
-@st.cache_data(ttl=1800)  # 30 dk'da bir tazele
-def veri_yukle():
-    # 1. Deneme: EPİAŞ Şeffaflık Canlı
-    try:
-        import requests
-        # 1a. TGT al - EPİAŞ giriş
-        user = st.secrets.get("EPIAS_USER", "")
-        pwd = st.secrets.get("EPIAS_PASS", "")
-        if user and pwd:
-            tgt_resp = requests.post(
-                "https://giris.epias.com.tr/cas/v1/tickets",
-                data={"username": user, "password": pwd},
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
-                timeout=15
-            )
-            if tgt_resp.status_code == 201:
-                tgt = tgt_resp.text.strip()
-                # 1b. Servis bileti al
-                st_resp = requests.post(
-                    f"https://giris.epias.com.tr/cas/v1/tickets/{tgt}",
-                    data={"service": "https://seffaflik.epias.com.tr"},
-                    timeout=15
-                )
-                st_ticket = st_resp.text.strip()
-                # 1c. PTF çek - Son 30 gün
-                bugun = datetime.date.today()
-                baslangic = bugun - datetime.timedelta(days=30)
-                # EPİAŞ formatı: 2026-11-03T00:00:00+03:00
-                start_str = baslangic.strftime("%Y-%m-%dT00:00:00+03:00")
-                end_str = bugun.strftime("%Y-%m-%dT23:59:59+03:00")
-                ptf_url = "https://seffaflik.epias.com.tr/transparency/service/market/day-ahead-market-price"
-                r = requests.get(
-                    ptf_url,
-                    params={"startDate": start_str, "endDate": end_str},
-                    headers={"TGT": tgt, "ST": st_ticket},
-                    timeout=20
-                )
-                if r.status_code == 200:
-                    j = r.json()
-                    items = j.get("body", {}).get("dayAheadMarketPriceList", [])
-                    if len(items) > 0:
-                        df = pd.DataFrame(items)
-                        # EPİAŞ kolonları: date, price - saate göre ayır
-                        df['ds'] = pd.to_datetime(df['date'])
-                        df = df.rename(columns={'price': 'y'})
-                        df = df.sort_values('ds').reset_index(drop=True)
-                        st.success(f"Canli EPİAŞ baglandi - Son veri: {df['ds'].max().strftime('%d %b %H:%M')}")
-                        return df[['ds','y']]
-    except Exception as e:
-        st.warning(f"Canli EPİAŞ olmadi, Excel'e dustum: {e}")
 
-    # 2. Yedek: Excel
-    try:
-        ptf = pd.read_excel("ptf_ham.xlsx")
-        ptf['ds'] = pd.to_datetime(ptf['Tarih'].astype(str) + ' ' + ptf['Saat'].astype(str))
-        ptf = ptf.rename(columns={'PTF (TL/MWh)': 'y'})
-        ptf = ptf.sort_values('ds').reset_index(drop=True)
-        st.info(f"Excel kullaniliyor - Son veri: {ptf['ds'].max().strftime('%d %b %H:%M')} - EPİAŞ canli baglanamadi.")
-        return ptf
-    except Exception as e:
-        st.error(f"Ne canli ne Excel calisti: {e}")
-        return None
+@st.cache_data(ttl=1800)
+def veri_yukle():
+    ptf = pd.read_excel("ptf_ham.xlsx")
+    ptf['ds'] = pd.to_datetime(ptf['Tarih'].astype(str) + ' ' + ptf['Saat'].astype(str))
+    ptf = ptf.rename(columns={'PTF (TL/MWh)': 'y'})
+    ptf = ptf.sort_values('ds').reset_index(drop=True)
+    return ptf
+
+
 
 ptf = veri_yukle()
 
