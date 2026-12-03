@@ -312,3 +312,27 @@ layer = pdk.Layer("ScatterplotLayer", data=tesisler, get_position=["lon", "lat"]
 view = pdk.ViewState(latitude=39.0, longitude=35.2, zoom=5.2)
 st.pydeck_chart(pdk.Deck(layers=[layer], initial_view_state=view, tooltip={"text": "{Tesis}\nTip: {Tip}\nSehir: {Sehir}\nGuc: {Guc}"}))
 st.dataframe(tesisler[["Tesis","Tip","Sehir","Guc","Durum","Yillik Uretim"]], use_container_width=True, hide_index=True)
+
+
+# --- LOG BIRIKTIRME ---
+import os
+try:
+    log_dosyasi = "tahmin_log.csv"
+    # Hedef gun icin 3 model ortalamalari
+    log_satir = pd.DataFrame([{
+        'calisma_zamani': simdi.strftime('%Y-%m-%d %H:%M'),
+        'hedef_tarih': str(hedef_tarih),
+        'klasik_ort': hedef_all['Klasik'].mean() if 'hedef_all' in locals() else None,
+        'prophet_ort': hedef_all['Prophet'].mean() if 'hedef_all' in locals() else None,
+        'akilli_ort': hedef_all['Akilli'].mean() if 'hedef_all' in locals() else None,
+        'hava_sicaklik_ort': hava_df['sicaklik'].mean() if len(hava_df) > 0 else None,
+    }])
+    if os.path.exists(log_dosyasi):
+        eski = pd.read_csv(log_dosyasi)
+        yeni = pd.concat([eski, log_satir])
+        yeni.to_csv(log_dosyasi, index=False)
+    else:
+        log_satir.to_csv(log_dosyasi, index=False)
+except Exception as e:
+    pass
+
