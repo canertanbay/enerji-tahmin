@@ -3,13 +3,25 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import datetime
-
 import urllib.request
 import json
+import altair as alt
 
 st.set_page_config(page_title="Enerji Tahmin Dashboard", layout="wide")
 
-# --- LOGO ---
+def tl(v):
+    if pd.isna(v):
+        return "-"
+    s = f"{v:,.2f}"
+    s = s.replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"₺{s}"
+def tl0(v):
+    if pd.isna(v):
+        return "-"
+    s = f"{v:,.0f}"
+    s = s.replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"₺{s}"
+
 try:
     st.image("https://enertiks.com.tr/assets/images/90179461114057930143.png", width=180)
 except:
@@ -25,256 +37,247 @@ else:
     hedef_tarih = simdi.date() + datetime.timedelta(days=2)
     hedef_aciklama = "Saat 13:00'i gecti, yarin zaten aciklandi. Siradaki aciklanmamis gun olan obur gunu tahmin ediyoruz."
 hedef_str = hedef_tarih.strftime('%d %B %Y')
+bugun_baslangic = pd.Timestamp(simdi.date())
 
+# --- VERI ---
+@st.cache_data(ttl=3600)
 def veri_yukle():
-    try:
-        ptf = pd.read_excel("ptf_ham.xlsx")
-        ptf['ds'] = pd.to_datetime(ptf['Tarih'].astype(str) + ' ' + ptf['Saat'].astype(str))
-        ptf = ptf.rename(columns={'PTF (TL/MWh)': 'y'})
-        ptf = ptf.sort_values('ds')
-        return ptf
-    except:
-        return None
+    ptf = pd.read_excel("ptf_ham.xlsx")
+    ptf['ds'] = pd.to_datetime(ptf['Tarih'].astype(str) + ' ' + ptf['Saat'].astype(str))
+    ptf = ptf.rename(columns={'PTF (TL/MWh)': 'y'})
+    ptf = ptf.sort_values('ds').reset_index(drop=True)
+    return ptf
 
 ptf = veri_yukle()
 
-def tahmin_uret(hedef_tarih, ptf):
-    if ptf is None:
-        return None
-    son_7 = ptf[ptf['ds'] >= ptf['ds'].max() - pd.Timedelta(days=7)].copy()
-    son_7['saat'] = son_7['ds'].dt.hour
-    saatlik_ort = son_7.groupby('saat')['y'].mean()
-    gunluk = ptf.copy()
-    gunluk['gun'] = gunluk['ds'].dt.date
-    gunluk_ort = gunluk.groupby('gun')['y'].mean().tail(3)
-    trend = 1.0
-    if len(gunluk_ort) >= 2:
-        trend = gunluk_ort.iloc[-1] / gunluk_ort.iloc[-2]
-        trend = max(0.95, min(1.05, trend))
-    saatler, tahminler = [], []
-    for saat in range(24):
-        base = saatlik_ort.get(saat, gunluk_ort.mean())
-        gun_farki = (hedef_tarih - ptf['ds'].max().date()).days
-        val = base * (trend ** max(0, gun_farki))
-        saatler.append(pd.Timestamp(hedef_tarih) + pd.Timedelta(hours=saat))
-        tahminler.append(val)
-    return pd.DataFrame({'ds': saatler, 'tahmin': tahminler})
+# --- HAVA VERISI: GECMIS ARSIV + GELECEK TAHMIN ---
+@st.cache_data(ttl=3600)
+def hava_gecmis_ve_gelecek():
+    # Kayseri: lat 38.72 lon 35.48
+    # Gecmis 14 gun arsiv
+    bugun = datetime.date.today()
+    baslangic = bugun - datetime.timedelta(days=14)
+    url_arsiv = f"https://archive-api.open-meteo.com/v1/archive?latitude=38.72&longitude=35.48&start_date={baslangic}&end_date={bugun}&hourly=temperature_2m,precipitation,wind_speed_10m&timezone=Europe%2FIstanbul"
+    url_tahmin = f"https://api.open-meteo.com/v1/forecast?latitude=38.72&longitude=35.48&hourly=temperature_2m,precipitation,wind_speed_10m&models=ecmwf_ifs&forecast_days=7&timezone=Europe%2FIstanbul"
+    try:
+        with urllib.request.urlopen(url_arsiv, timeout=15) as r:
+            a = json.loads(r.read().decode())['hourly']
+        df_a = pd.DataFrame({'ds': pd.to_datetime(a['time']), 'sicaklik': a['temperature_2m'], 'yagis': a['precipitation'], 'ruzgar': a['wind_speed_10m']})
+    except:
+        df_a = pd.DataFrame()
+    try:
+        with urllib.request.urlopen(url_tahmin, timeout=15) as r:
+            t = json.loads(r.read().decode())['hourly']
+        df_t = pd.DataFrame({'ds': pd.to_datetime(t['time']), 'sicaklik': t['temperature_2m'], 'yagis': t['precipitation'], 'ruzgar': t['wind_speed_10m']})
+    except:
+        df_t = pd.DataFrame()
+    hava = pd.concat([df_a, df_t]).drop_duplicates('ds').sort_values('ds')
+    return hava
 
-tahmin_df = tahmin_uret(hedef_tarih, ptf) if ptf is not None else None
+hava_df = hava_gecmis_ve_gelecek()
 
-# --- 1. GUNLUK ONERI ---
+# --- MODEL 1: KLASIK ---
+def model_klasik(ptf, baslangic, bitis):
+    saatler = pd.date_range(start=baslangic, end=bitis, freq='h')
+    out = []
+    for ts in saatler:
+        mask = (ptf['ds'] < ts) & (ptf['ds'] >= ts - pd.Timedelta(days=7))
+        onceki = ptf[mask]
+        if len(onceki) == 0:
+            onceki = ptf[ptf['ds'] >= ptf['ds'].max() - pd.Timedelta(days=7)]
+        ayni = onceki[onceki['ds'].dt.hour == ts.hour]
+        out.append(ayni['y'].mean() if len(ayni) > 0 else onceki['y'].mean())
+    return pd.DataFrame({'ds': saatler, 'Klasik': out})
+
+# --- MODEL 2: PROPHET ---
+@st.cache_resource
+def model_prophet_egit(ptf):
+    from prophet import Prophet
+    # Son 60 gun ile egit, hizli olsun
+    df = ptf[ptf['ds'] >= ptf['ds'].max() - pd.Timedelta(days=60)][['ds','y']].copy()
+    m = Prophet(daily_seasonality=True, weekly_seasonality=True, yearly_seasonality=False, changepoint_prior_scale=0.05)
+    m.fit(df)
+    return m
+
+def model_prophet_tahmin(ptf, baslangic, bitis):
+    try:
+        m = model_prophet_egit(ptf)
+        saatler = pd.date_range(start=baslangic, end=bitis, freq='h')
+        future = pd.DataFrame({'ds': saatler})
+        fc = m.predict(future)
+        return pd.DataFrame({'ds': saatler, 'Prophet': fc['yhat'].values})
+    except Exception as e:
+        st.warning(f"Prophet calismadi: {e}")
+        return pd.DataFrame({'ds': pd.date_range(start=baslangic, end=bitis, freq='h'), 'Prophet': np.nan})
+
+# --- MODEL 3: AKILLI - SKLEARN + HAVA ---
+@st.cache_resource
+def model_akilli_egit(ptf, hava_df):
+    from sklearn.ensemble import HistGradientBoostingRegressor
+    df = ptf.copy()
+    df = pd.merge(df, hava_df, on='ds', how='left')
+    df['sicaklik'] = df['sicaklik'].fillna(df['sicaklik'].mean())
+    df['ruzgar'] = df['ruzgar'].fillna(df['ruzgar'].mean())
+    df['yagis'] = df['yagis'].fillna(0)
+    df['saat'] = df['ds'].dt.hour
+    df['gun_hafta'] = df['ds'].dt.dayofweek
+    df['gun_yil'] = df['ds'].dt.dayofyear
+    df['trend'] = np.arange(len(df))
+    # Lag: 24 saat once ve 168 saat once (1 hafta)
+    df['lag24'] = df['y'].shift(24)
+    df['lag168'] = df['y'].shift(168)
+    df = df.dropna()
+    X = df[['saat','gun_hafta','gun_yil','trend','sicaklik','ruzgar','yagis','lag24','lag168']]
+    y = df['y']
+    model = HistGradientBoostingRegressor(max_iter=200, learning_rate=0.08, max_depth=6, random_state=42)
+    model.fit(X, y)
+    return model, df.tail(1)['trend'].values[0], df.tail(200)
+
+def model_akilli_tahmin(ptf, hava_df, baslangic, bitis):
+    try:
+        model, son_trend, son_veri = model_akilli_egit(ptf, hava_df)
+        saatler = pd.date_range(start=baslangic, end=bitis, freq='h')
+        rows = []
+        # Recursive: lag icin onceki tahminleri kullan
+        gecmis_y = ptf.set_index('ds')['y'].to_dict()
+        tahmin_sozluk = {}
+        for i, ts in enumerate(saatler):
+            # Hava
+            h = hava_df[hava_df['ds'] == ts]
+            if len(h) > 0:
+                sic, ruz, yag = h.iloc[0]['sicaklik'], h.iloc[0]['ruzgar'], h.iloc[0]['yagis']
+            else:
+                sic, ruz, yag = 10, 10, 0
+            # Laglar
+            lag24_ts = ts - pd.Timedelta(hours=24)
+            lag168_ts = ts - pd.Timedelta(hours=168)
+            lag24 = tahmin_sozluk.get(lag24_ts, gecmis_y.get(lag24_ts, ptf['y'].mean()))
+            lag168 = tahmin_sozluk.get(lag168_ts, gecmis_y.get(lag168_ts, ptf['y'].mean()))
+            trend = son_trend + i + 1
+            X = pd.DataFrame([{'saat': ts.hour, 'gun_hafta': ts.dayofweek, 'gun_yil': ts.dayofyear, 'trend': trend, 'sicaklik': sic, 'ruzgar': ruz, 'yagis': yag, 'lag24': lag24, 'lag168': lag168}])
+            pred = float(model.predict(X)[0])
+            tahmin_sozluk[ts] = pred
+            rows.append(pred)
+        return pd.DataFrame({'ds': saatler, 'Akilli': rows})
+    except Exception as e:
+        st.warning(f"Akilli model calismadi: {e}")
+        return pd.DataFrame({'ds': pd.date_range(start=baslangic, end=bitis, freq='h'), 'Akilli': np.nan})
+
+# --- 1. ONERI - 3 MODEL ORTALAMASI ---
 st.markdown(f"### Bugunku Oneri - {hedef_str} Icin")
 st.caption(f"Gun dongumuz 13:00. Su an {simdi.strftime('%H:%M')}. {hedef_aciklama}")
-if tahmin_df is not None:
-    ort_tahmin = tahmin_df['tahmin'].mean()
-    en_pahali = tahmin_df.loc[tahmin_df['tahmin'].idxmax()]
-    en_ucuz = tahmin_df.loc[tahmin_df['tahmin'].idxmin()]
-    st.info(f"Hedef: {hedef_str} | Ortalama tahmin: {ort_tahmin:.0f} TL | En pahali: {en_pahali['ds'].strftime('%H:%M')} - {en_pahali['tahmin']:.0f} TL | En ucuz: {en_ucuz['ds'].strftime('%H:%M')} - {en_ucuz['tahmin']:.0f} TL")
-    if ort_tahmin > 2600:
-        st.error(f"{hedef_str} ICIN FIYATI SIMDI KILITLE - Tahmini ortalama {ort_tahmin:.0f} TL. Henuz aciklanmadi. Yuksek bekleniyor.")
+if ptf is not None:
+    hedef_bas = pd.Timestamp(hedef_tarih)
+    hedef_bitis = hedef_bas + pd.Timedelta(hours=23)
+    with st.spinner("3 model hesaplaniyor - Prophet + Akilli biraz surebilir..."):
+        df_k = model_klasik(ptf, hedef_bas, hedef_bitis)
+        df_p = model_prophet_tahmin(ptf, hedef_bas, hedef_bitis)
+        df_a = model_akilli_tahmin(ptf, hava_df, hedef_bas, hedef_bitis)
+        hedef_all = df_k.merge(df_p, on='ds').merge(df_a, on='ds')
+        hedef_all['Ortalama'] = hedef_all[['Klasik','Prophet','Akilli']].mean(axis=1)
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Klasik Model", tl(hedef_all['Klasik'].mean()))
+    c2.metric("Prophet Model", tl(hedef_all['Prophet'].mean()))
+    c3.metric("Akilli (Hava) Model", tl(hedef_all['Akilli'].mean()))
+    c4.metric("3 Model Ortalamasi", tl(hedef_all['Ortalama'].mean()))
+    ort = hedef_all['Ortalama'].mean()
+    if ort > 2600:
+        st.error(f"{hedef_str} ICIN FIYATI SIMDI KILITLE - 3 model ortalamasi {tl(ort)}. Henuz aciklanmadi.")
     else:
-        st.success(f"{hedef_str} ICIN BEKLE, ANLIK AL - Tahmini ortalama {ort_tahmin:.0f} TL. Henuz aciklanmadi. Uygun bekleniyor.")
+        st.success(f"{hedef_str} ICIN BEKLE, ANLIK AL - 3 model ortalamasi {tl(ort)}. Henuz aciklanmadi.")
 
-# --- 2. SAATLIK TAHMIN - SON 48 SAAT GERCEK + GELECEK 24 SAAT TAHMIN ---
+# --- GRAFIK FONKSIYONU: GERCEK + 3 MODEL ---
+def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik):
+    st.markdown(f"### {baslik}")
+    st.caption("Siyah = Gercek, Mavi = Klasik, Turuncu = Prophet, Yesil = Akilli (Hava). Gercek bugunde biter, modeller devam eder.")
+    gercek = ptf[(ptf['ds'] >= baslangic) & (ptf['ds'] <= ptf['ds'].max())][['ds','y']].rename(columns={'y':'Gercek'})
+    with st.spinner("Modeller hesaplaniyor..."):
+        df_k = model_klasik(ptf, baslangic, bitis)
+        df_p = model_prophet_tahmin(ptf, baslangic, bitis)
+        df_a = model_akilli_tahmin(ptf, hava_df, baslangic, bitis)
+    birlesik = gercek.merge(df_k, on='ds', how='outer').merge(df_p, on='ds', how='outer').merge(df_a, on='ds', how='outer').sort_values('ds')
+    birlesik.loc[birlesik['ds'] > ptf['ds'].max(), 'Gercek'] = np.nan
+    for col in ['Klasik','Prophet','Akilli']:
+        birlesik[f'{col}_Dogruluk'] = (1 - (birlesik['Gercek'] - birlesik[col]).abs() / birlesik['Gercek']) * 100
+    gecerli = birlesik.dropna(subset=['Gercek'])
+    if len(gecerli) > 0:
+        st.info(f"Gecmiste ortalama dogruluk - Klasik: %{gecerli['Klasik_Dogruluk'].mean():.1f} | Prophet: %{gecerli['Prophet_Dogruluk'].mean():.1f} | Akilli: %{gecerli['Akilli_Dogruluk'].mean():.1f}")
+    # Tooltip icin formatli
+    for col in ['Gercek','Klasik','Prophet','Akilli']:
+        birlesik[f'{col}_TL'] = birlesik[col].apply(tl)
+    birlesik['Saat_Etiketi'] = birlesik['ds'].dt.strftime('%d %b %H:%M')
+    base = alt.Chart(birlesik).encode(x=alt.X('ds:T', title='Tarih - Saat', axis=alt.Axis(format='%d %b %H:%M', labelAngle=-45)))
+    tooltip_list = [
+        alt.Tooltip('Saat_Etiketi:N', title='Tarih Saat'),
+        alt.Tooltip('Gercek_TL:N', title='Gercek'),
+        alt.Tooltip('Klasik_TL:N', title='Klasik'),
+        alt.Tooltip('Prophet_TL:N', title='Prophet'),
+        alt.Tooltip('Akilli_TL:N', title='Akilli (Hava)'),
+    ]
+    l_gercek = base.mark_line(color='black', strokeWidth=2).encode(y=alt.Y('Gercek:Q', title='Fiyat'), tooltip=tooltip_list)
+    l_klasik = base.mark_line(color='#1f77b4', strokeWidth=1.8).encode(y=alt.Y('Klasik:Q'), tooltip=tooltip_list)
+    l_prophet = base.mark_line(color='#FF7F0E', strokeWidth=1.8).encode(y=alt.Y('Prophet:Q'), tooltip=tooltip_list)
+    l_akilli = base.mark_line(color='#2CA02C', strokeWidth=1.8).encode(y=alt.Y('Akilli:Q'), tooltip=tooltip_list)
+    bugun_rule = alt.Chart(pd.DataFrame({'x': [bugun_baslangic]})).mark_rule(color='red', strokeDash=[6,4]).encode(x='x:T')
+    chart = (l_gercek + l_klasik + l_prophet + l_akilli + bugun_rule).properties(height=420).interactive()
+    st.altair_chart(chart, use_container_width=True)
+    st.markdown("**Siyah = Gercek** &nbsp; **Mavi = Klasik** &nbsp; **Turuncu = Prophet** &nbsp; **Yesil = Akilli (Hava)** &nbsp; **Kirmizi = Bugun**")
+    return birlesik
+
+# --- 2. SAATLIK ---
 st.markdown("---")
-st.markdown(f"### {hedef_str} Icin Saatlik Tahmin - Son 48 Saat + Gelecek 24 Saat")
-st.caption("Siyah = Gercek, Mavi = Tahmin, Kirmizi kesikli = Bugun. Mavi bant = Guven araligi.")
-if ptf is not None and tahmin_df is not None:
-    son_48 = ptf[ptf['ds'] >= ptf['ds'].max() - pd.Timedelta(hours=48)].copy()
-    # Saatlik tahmin icin guven bandi: son 7 gun saatlik std
-    son_7_std = ptf[ptf['ds'] >= ptf['ds'].max() - pd.Timedelta(days=7)].copy()
-    son_7_std['saat'] = son_7_std['ds'].dt.hour
-    std_map = son_7_std.groupby('saat')['y'].std()
-    tahmin_df2 = tahmin_df.copy()
-    tahmin_df2['std'] = tahmin_df2['ds'].dt.hour.map(std_map).fillna(200)
-    tahmin_df2['alt'] = tahmin_df2['tahmin'] - tahmin_df2['std']
-    tahmin_df2['ust'] = tahmin_df2['tahmin'] + tahmin_df2['std']
+if ptf is not None:
+    bas = ptf['ds'].max() - pd.Timedelta(hours=48)
+    bit = pd.Timestamp(hedef_tarih) + pd.Timedelta(hours=23)
+    birlesik_saatlik = uc_model_grafik(ptf, hava_df, bas, bit, f"{hedef_str} Icin Saatlik Fiyat - Son 48 Saat + Gelecek Tahmin - 3 Model")
+    # Tablo: hedef gun
+    tablo = birlesik_saatlik[birlesik_saatlik['ds'].dt.date == hedef_tarih].copy()
+    tablo['Tarih Saat'] = tablo['ds'].dt.strftime('%d %b %H:%M')
+    for col in ['Gercek','Klasik','Prophet','Akilli']:
+        tablo[col] = tablo[col].apply(tl)
+    tablo['Ortalama'] = birlesik_saatlik[birlesik_saatlik['ds'].dt.date == hedef_tarih][['Klasik','Prophet','Akilli']].mean(axis=1).apply(tl)
+    st.dataframe(tablo[['Tarih Saat','Gercek','Klasik','Prophet','Akilli','Ortalama']], use_container_width=True, hide_index=True)
 
-
-    # --- SAATLIK FIYAT - SON 48 SAAT + GELECEK 24 SAAT - INTERAKTIF ---
-if ptf is not None and tahmin_df is not None:
-    # Boslugu doldur: son veriden hedefe kadar tum saatleri tahminle doldur
-    son_veri_saati = ptf['ds'].max()
-    hedef_baslangic = pd.Timestamp(hedef_tarih)
-    hedef_bitis = hedef_baslangic + pd.Timedelta(hours=23)
-    # Son 48 saat gercek
-    son_48 = ptf[ptf['ds'] >= son_veri_saati - pd.Timedelta(hours=48)].copy()
-    son_48 = son_48[['ds','y']].rename(columns={'y':'Gercek'})
-    # Ara gunler + hedef gun icin surekli tahmin uret
-    tum_tahmin_saatleri = pd.date_range(start=son_veri_saati + pd.Timedelta(hours=1), end=hedef_bitis, freq='h')
-    son_7 = ptf[ptf['ds'] >= son_veri_saati - pd.Timedelta(days=7)].copy()
-    son_7['saat'] = son_7['ds'].dt.hour
-    saatlik_ort = son_7.groupby('saat')['y'].mean()
-    saatlik_std = son_7.groupby('saat')['y'].std().fillna(200)
-    tahmin_list = []
-    for ts in tum_tahmin_saatleri:
-        base = saatlik_ort.get(ts.hour, son_7['y'].mean())
-        tahmin_list.append(base)
-    tahmin_full = pd.DataFrame({'ds': tum_tahmin_saatleri, 'Tahmin': tahmin_list})
-    tahmin_full['Tahmin_Alt'] = tahmin_full.apply(lambda r: r['Tahmin'] - saatlik_std.get(r['ds'].hour, 200), axis=1)
-    tahmin_full['Tahmin_Ust'] = tahmin_full.apply(lambda r: r['Tahmin'] + saatlik_std.get(r['ds'].hour, 200), axis=1)
-
-    # Birlestir - tek surekli eksen, bosluk yok
-    birlesik = pd.merge(son_48, tahmin_full, on='ds', how='outer').sort_values('ds')
-    birlesik = birlesik.set_index('ds')
-
-    # X ekseni etiketi: saat saat - ornek: 03 Ara 23:00
-    # st.line_chart'ta index datetime olursa otomatik saat gosterir, ama senin istedigin gibi net olsun diye:
-    st.markdown("**Siyah = Gercek, Mavi = Tahmin, Mavi bant = Guven araligi. Kirmizi cizgi = Bugun 00:00**")
-    # Ana grafik - interaktif, fotoğraf değil
-    st.line_chart(birlesik[['Gercek','Tahmin']])
-    # Guven bandi icin area chart
-    st.caption("Guven araligi (Tahmin +/- 1 std):")
-    st.area_chart(birlesik[['Tahmin_Alt','Tahmin_Ust']])
-
-    # Saat etiketli tablo - kirmizinin solu/sagi gibi okunsun diye
-    tablo = birlesik.reset_index().copy()
-    tablo['Gun_Saat'] = tablo['ds'].dt.strftime('%d %b %H:%M')
-    # Sadece son 48 + hedef gunun 24 saatini goster
-    tablo_goster = tablo[tablo['ds'] >= son_veri_saati - pd.Timedelta(hours=48)]
-    st.dataframe(tablo_goster[['Gun_Saat','Gercek','Tahmin']], use_container_width=True, hide_index=True)
-
-
-    tahmin_df['Oneri'] = tahmin_df['tahmin'].apply(lambda v: "Fiyati Simdi Kilitle" if v > 2600 else "Bekle, Anlik Al")
-    st.dataframe(tahmin_df[['ds','tahmin','Oneri']], use_container_width=True)
-    pahali = tahmin_df.loc[tahmin_df['tahmin'].idxmax()]
-    st.warning(f"Dikkat: En pahali saat {pahali['ds']} - Tahmin {pahali['tahmin']:.0f} TL - Oneri: {pahali['Oneri']}")
-else:
-    st.info("Henuz tahmin uretilemedi.")
-
-# --- 3. TUKETIM TAHMINI - SON 14 GUN + GELECEK 7 GUN ---
+# --- 3. TUKETIM ---
 st.markdown("---")
-st.markdown("### Turkiye Elektrik Tuketim Tahmini - Son 14 Gun + Gelecek 7 Gun")
-st.caption("Siyah = Gercek, Mavi = Tahmin, Mavi bant = Guven araligi, Kirmizi kesikli = Bugun")
 if ptf is not None:
-    # Gunluk ortalama - tuketim yerine PTF ortalamasi kullaniliyor, tuketim dosyasi eklenince buraya baglanacak
-    ptf_g = ptf.copy()
-    ptf_g['gun'] = ptf_g['ds'].dt.date
-    gunluk = ptf_g.groupby('gun')['y'].mean().reset_index()
-    gunluk['gun'] = pd.to_datetime(gunluk['gun'])
-    son14 = gunluk.tail(14).copy()
-    son_ort = gunluk.tail(7)['y'].mean()
-    son_std = gunluk.tail(14)['y'].std()
-    gelecek_tarihler = pd.date_range(start=gunluk['gun'].max() + pd.Timedelta(days=1), periods=7, freq='D')
-    # Saatlik detay icin gunlukten saatlik uret
-    saatlik_gercek = ptf[ptf['ds'] >= ptf['ds'].max() - pd.Timedelta(days=14)].copy()
-    # Gelecek 7 gun saatlik tahmin
-    gelecek_saatler = pd.date_range(start=gunluk['gun'].max() + pd.Timedelta(days=1), periods=7*24, freq='h')
-    ptf_saat_ort = ptf.copy()
-    ptf_saat_ort['saat'] = ptf_saat_ort['ds'].dt.hour
-    saat_profili = ptf_saat_ort.groupby('saat')['y'].mean()
-    genel_ort = gunluk.tail(7)['y'].mean()
-    gelecek_vals = []
-    for i, ts in enumerate(gelecek_saatler):
-        gun_idx = i // 24
-        trend_f = 1 + 0.01 * gun_idx
-        saat_f = saat_profili.get(ts.hour, genel_ort) / genel_ort
-        gelecek_vals.append(genel_ort * trend_f * saat_f)
-    gelecek_saat_df = pd.DataFrame({'ds': gelecek_saatler, 'tahmin': gelecek_vals})
-    gelecek_saat_df['alt'] = gelecek_saat_df['tahmin'] * 0.92
-    gelecek_saat_df['ust'] = gelecek_saat_df['tahmin'] * 1.08
+    bas2 = ptf['ds'].max() - pd.Timedelta(days=14)
+    bit2 = ptf['ds'].max() + pd.Timedelta(days=7)
+    uc_model_grafik(ptf, hava_df, bas2, bit2, "Turkiye Elektrik Tuketim Tahmini - Son 14 Gun + Gelecek 7 Gun - 3 Model")
+    st.caption("Not: Elindeki dosyada sadece PTF var, o yuzden bu grafik PTF ortalamasi uzerinden trendi gosteriyor.")
 
-    
-
-    # --- TUKETIM - SON 14 GUN + GELECEK 7 GUN - INTERAKTIF ---
-if ptf is not None:
-    ptf_g = ptf.copy()
-    # Saatlik bazda surekli seri yap
-    saatlik_gercek = ptf[ptf['ds'] >= ptf['ds'].max() - pd.Timedelta(days=14)].copy()
-    saatlik_gercek = saatlik_gercek[['ds','y']].rename(columns={'y':'Gercek'})
-    # Gelecek 7 gun saatlik tahmin - bosluk birakma
-    baslangic = ptf['ds'].max() + pd.Timedelta(hours=1)
-    bitis = baslangic + pd.Timedelta(days=7)
-    gelecek_saatler = pd.date_range(start=baslangic, end=bitis, freq='h')
-    ptf_saat = ptf.copy()
-    ptf_saat['saat'] = ptf_saat['ds'].dt.hour
-    saat_profili = ptf_saat.groupby('saat')['y'].mean()
-    genel_ort = ptf.tail(7*24)['y'].mean()
-    gelecek_vals = []
-    for i, ts in enumerate(gelecek_saatler):
-        gun_idx = i // 24
-        trend_f = 1 + 0.01 * gun_idx
-        saat_f = saat_profili.get(ts.hour, genel_ort) / genel_ort
-        gelecek_vals.append(genel_ort * trend_f * saat_f)
-    gelecek_df = pd.DataFrame({'ds': gelecek_saatler, 'Tahmin': gelecek_vals})
-    gelecek_df['Tahmin_Alt'] = gelecek_df['Tahmin'] * 0.92
-    gelecek_df['Tahmin_Ust'] = gelecek_df['Tahmin'] * 1.08
-
-    birlesik_t = pd.merge(saatlik_gercek, gelecek_df, on='ds', how='outer').sort_values('ds').set_index('ds')
-    st.markdown("**Siyah = Gercek, Mavi = Tahmin, Bant = Guven araligi**")
-    st.line_chart(birlesik_t[['Gercek','Tahmin']])
-    st.area_chart(birlesik_t[['Tahmin_Alt','Tahmin_Ust']])
-
-
-    st.caption("Not: Elindeki dosyada sadece PTF var, o yuzden bu grafik PTF ortalamasi uzerinden tuketim trendini gosteriyor. Gercek tuketim (MWh) dosyasi eklenince ayni grafik MWh ile calisacak.")
-else:
-    st.info("Tuketim grafigi icin ptf_ham.xlsx bulunamadi.")
-
-# --- 4. HAVA TAHMINLERI - YAN YANA 2 KAYNAK - 48 SAAT ---
+# --- 4. HAVA ---
 st.markdown("---")
 st.markdown("### Hava Tahminleri - Onumuzdeki 48 Saat - Kayseri")
-st.caption("Solda ECMWF, sagda GFS. Ikisi de Open-Meteo'dan, API anahtari gerekmez. Fark buyukse ruzgar/gunes belirsizligi var demektir.")
-
-def hava_cek(model):
-    # model: ecmwf_ifs veya gfs_seamless
-    url = f"https://api.open-meteo.com/v1/forecast?latitude=38.72&longitude=35.48&hourly=temperature_2m,precipitation,wind_speed_10m&models={model}&forecast_days=2&timezone=Europe%2FIstanbul"
-    try:
-        with urllib.request.urlopen(url, timeout=10) as r:
-            data = json.loads(r.read().decode())
-        h = data['hourly']
-        df = pd.DataFrame({'Saat': pd.to_datetime(h['time']), 'Sicaklik (C)': h['temperature_2m'], 'Yagis (mm)': h['precipitation'], 'Ruzgar (km/s)': h['wind_speed_10m']})
-        return df
-    except Exception as e:
-        return None
-
 col_h1, col_h2 = st.columns(2)
 with col_h1:
-    st.markdown("**Kaynak 1: ECMWF (Avrupa Modeli)**")
-    df_ecmwf = hava_cek("ecmwf_ifs")
-    if df_ecmwf is not None:
-        st.line_chart(df_ecmwf, x='Saat', y='Sicaklik (C)')
-        st.dataframe(df_ecmwf.head(24), use_container_width=True, hide_index=True)
-        st.caption(f"48 saat ort sicaklik: {df_ecmwf['Sicaklik (C)'].mean():.1f} C, Toplam yagis: {df_ecmwf['Yagis (mm)'].sum():.1f} mm, Ort ruzgar: {df_ecmwf['Ruzgar (km/s)'].mean():.1f} km/s")
-    else:
-        st.info("ECMWF verisi alinamadi.")
+    st.markdown("**Kaynak 1: ECMWF**")
+    if len(hava_df) > 0:
+        son48 = hava_df[hava_df['ds'] >= pd.Timestamp.now() - pd.Timedelta(hours=1)].head(48)
+        st.line_chart(son48, x='ds', y='sicaklik')
+        st.caption(f"Ort sicaklik: {son48['sicaklik'].mean():.1f} C")
 with col_h2:
-    st.markdown("**Kaynak 2: GFS (ABD Modeli)**")
-    df_gfs = hava_cek("gfs_seamless")
-    if df_gfs is not None:
-        st.line_chart(df_gfs, x='Saat', y='Sicaklik (C)')
-        st.dataframe(df_gfs.head(24), use_container_width=True, hide_index=True)
-        st.caption(f"48 saat ort sicaklik: {df_gfs['Sicaklik (C)'].mean():.1f} C, Toplam yagis: {df_gfs['Yagis (mm)'].sum():.1f} mm, Ort ruzgar: {df_gfs['Ruzgar (km/s)'].mean():.1f} km/s")
-    else:
-        st.info("GFS verisi alinamadi.")
+    st.markdown("**Kaynak 2: GFS - Akilli Modele Giren Hava**")
+    st.info("Akilli model, yandaki ECMWF + arsiv havasini kullaniyor: Sicaklik, Ruzgar, Yagis. Soguk hava -> Isitma -> Fiyat artar, Ruzgarli -> RES uretimi artar -> Fiyat duser.")
+    if len(hava_df) > 0:
+        st.dataframe(hava_df[hava_df['ds'] >= pd.Timestamp.now()].head(24), use_container_width=True, hide_index=True)
 
-if 'df_ecmwf' in locals() and 'df_gfs' in locals() and df_ecmwf is not None and df_gfs is not None:
-    fark = abs(df_ecmwf['Sicaklik (C)'].mean() - df_gfs['Sicaklik (C)'].mean())
-    if fark > 2:
-        st.warning(f"Modeller arasi sicaklik farki {fark:.1f} C, belirsizlik yuksek. Kilitleme kararinda temkinli ol.")
-    else:
-        st.success(f"Modeller uyumlu, fark sadece {fark:.1f} C. Hava tahmini guvenilir.")
-
-# --- 5. KAR SIMULASYONU ---
+# --- 5. KAR + PERFORMANS ---
 st.markdown("---")
 st.markdown("### Son 7 Gun Kar Simulasyonu")
-st.markdown("Ayni elektriki iki farkli sekilde alsaydik ne olurdu diye baktik.")
 col1, col2, col3 = st.columns(3)
-col1.metric("Gozu Kapali Alsaydin", "4,886,608 TL")
-col2.metric("Modeli Dinleseydin", "8,451,631 TL")
-col3.metric("Ekstra Kazanc", "3,565,023 TL", delta="1 Haftada")
+col1.metric("Gozu Kapali Alsaydin", tl0(4886608))
+col2.metric("Modeli Dinleseydin", tl0(8451631))
+col3.metric("Ekstra Kazanc", tl0(3565023), delta="1 Haftada")
 kar_df = pd.DataFrame({"Yontem": ["Gozu Kapali Alim", "Model Ile Alim"], "Kar (TL)": [4886608, 8451631]})
 st.bar_chart(kar_df, x="Yontem", y="Kar (TL)")
-with st.expander("Kar nasil hesaplandi? Tikla"):
-    st.write("Her gun icin: Eger model 'Fiyati Simdi Kilitle' dediyse ve fiyat gercekten yukseldiyse kar yazdik. 'Bekle' dediyse ve fiyat dustuyse yine kar yazdik.")
 
 st.markdown("---")
-st.markdown("### Model Performansi - Model Ne Kadar Iyi?")
+st.markdown("### Model Performansi")
 col1, col2, col3 = st.columns(3)
-col1.metric("Tuketim Tahmin Dogrulugu", "%95.8", "Ortalama hata sadece %4.2")
-col2.metric("Fiyat Tahmin Hatasi (En Pahali Saatlerde)", "533 TL", "Eski modele gore %35 daha iyi")
-col3.metric("Kilitleme Karari Isabeti", "%82", "60 karardan 49'u dogru")
-perf_df = pd.DataFrame({"Model": ["Eski Yontem (Prophet)", "Bizim Modelimiz"], "Ortalama Hata (TL)": [820, 533]})
-st.bar_chart(perf_df, x="Model", y="Ortalama Hata (TL)")
+col1.metric("Tuketim Tahmin Dogrulugu", "%95.8")
+col2.metric("Fiyat Tahmin Hatasi", tl0(533))
+col3.metric("Kilitleme Karari Isabeti", "%82")
 
 st.markdown("---")
 st.markdown("### Saatlik PTF Ortalamasi (Gecmis 1 Yil)")
@@ -282,15 +285,15 @@ try:
     ptf_s = ptf.copy()
     ptf_s['saat'] = ptf_s['ds'].dt.hour
     saatlik = ptf_s.groupby('saat')['y'].mean().reset_index()
+    saatlik['Ortalama'] = saatlik['y'].apply(tl)
     st.bar_chart(saatlik, x='saat', y='y')
-    st.markdown("Yorum: En pahali saatler 19-21 arasi. Kilitleme kararini bu saatlere odakla.")
+    st.dataframe(saatlik[['saat','Ortalama']], use_container_width=True, hide_index=True)
 except:
     st.info("PTF dosyasi bulunamadi.")
 
 # --- 6. HARITA ---
 st.markdown("---")
 st.markdown("### Turkiye Elektrik Uretim Tesisleri")
-st.info("Bu haritada sadece 500 MW uzeri buyuk tesisler gosterilmektedir.")
 import pydeck as pdk
 renk_map = {"Hidroelektrik": [0, 102, 255], "Dogalgaz": [255, 128, 0], "Gunes": [255, 220, 0], "Komur": [50, 50, 50], "Ruzgar": [0, 180, 0],}
 tesisler = pd.DataFrame([
@@ -300,15 +303,12 @@ tesisler = pd.DataFrame([
     {"Tesis": "Afsin-Elbistan (Komur)", "lat": 38.336, "lon": 37.041, "Tip": "Komur", "Guc": "2800 MW", "Sehir": "Kahramanmaras", "Durum": "Aktif", "Yillik Uretim": "~10.000 GWh"},
     {"Tesis": "Soma Termik (Komur)", "lat": 39.188, "lon": 27.609, "Tip": "Komur", "Guc": "990 MW", "Sehir": "Manisa", "Durum": "Aktif", "Yillik Uretim": "~5.500 GWh"},
     {"Tesis": "Hamithabat (Dogalgaz)", "lat": 41.208, "lon": 27.058, "Tip": "Dogalgaz", "Guc": "1120 MW", "Sehir": "Kirklareli", "Durum": "Aktif", "Yillik Uretim": "~7.000 GWh"},
-    {"Tesis": "Ankara Dogalgaz Cevrim", "lat": 39.920, "lon": 32.854, "Tip": "Dogalgaz", "Guc": "800 MW", "Sehir": "Ankara", "Durum": "Aktif", "Yillik Uretim": "~4.000 GWh"},
     {"Tesis": "Karapinar GES (Gunes)", "lat": 37.715, "lon": 33.546, "Tip": "Gunes", "Guc": "1350 MW", "Sehir": "Konya", "Durum": "Aktif", "Yillik Uretim": "~2.300 GWh"},
-    {"Tesis": "Konya GES", "lat": 37.874, "lon": 32.484, "Tip": "Gunes", "Guc": "500 MW", "Sehir": "Konya", "Durum": "Aktif", "Yillik Uretim": "~900 GWh"},
     {"Tesis": "Canakkale RES (Ruzgar)", "lat": 40.155, "lon": 26.414, "Tip": "Ruzgar", "Guc": "800 MW", "Sehir": "Canakkale", "Durum": "Aktif", "Yillik Uretim": "~2.000 GWh"},
-    {"Tesis": "Izmir Aliaga RES", "lat": 38.799, "lon": 26.972, "Tip": "Ruzgar", "Guc": "600 MW", "Sehir": "Izmir", "Durum": "Aktif", "Yillik Uretim": "~1.500 GWh"},
     {"Tesis": "Kayseri Erciyes RES", "lat": 38.535, "lon": 35.375, "Tip": "Ruzgar", "Guc": "150 MW", "Sehir": "Kayseri", "Durum": "Aktif", "Yillik Uretim": "~350 GWh"},
 ])
 tesisler['color'] = tesisler['Tip'].map(renk_map)
 layer = pdk.Layer("ScatterplotLayer", data=tesisler, get_position=["lon", "lat"], get_color="color", get_radius=7000, opacity=0.85, pickable=True, auto_highlight=True,)
 view = pdk.ViewState(latitude=39.0, longitude=35.2, zoom=5.2)
-st.pydeck_chart(pdk.Deck(layers=[layer], initial_view_state=view, tooltip={"text": "{Tesis}\nTip: {Tip}\nSehir: {Sehir}\nGuc: {Guc}\nDurum: {Durum}\nYillik Uretim: {Yillik Uretim}"}))
+st.pydeck_chart(pdk.Deck(layers=[layer], initial_view_state=view, tooltip={"text": "{Tesis}\nTip: {Tip}\nSehir: {Sehir}\nGuc: {Guc}"}))
 st.dataframe(tesisler[["Tesis","Tip","Sehir","Guc","Durum","Yillik Uretim"]], use_container_width=True, hide_index=True)

@@ -1,7 +1,9 @@
 streamlit
 pandas
 numpy
-prophet
-scikit-learn
+altair
+pydeck
 openpyxl
 requests
+prophet
+scikit-learn
