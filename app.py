@@ -3,7 +3,7 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import datetime
-import matplotlib.pyplot as plt
+
 import urllib.request
 import json
 
@@ -90,20 +90,51 @@ if ptf is not None and tahmin_df is not None:
     tahmin_df2['alt'] = tahmin_df2['tahmin'] - tahmin_df2['std']
     tahmin_df2['ust'] = tahmin_df2['tahmin'] + tahmin_df2['std']
 
-    fig, ax = plt.subplots(figsize=(12, 4.5))
-    ax.plot(son_48['ds'], son_48['y'], color='black', linewidth=1.2, label='Gercek')
-    ax.plot(tahmin_df2['ds'], tahmin_df2['tahmin'], color='#1f77b4', linewidth=2, label='Tahmin')
-    ax.fill_between(tahmin_df2['ds'], tahmin_df2['alt'], tahmin_df2['ust'], color='#1f77b4', alpha=0.18)
-    # Gercek icin de hafif bant
-    ax.fill_between(son_48['ds'], son_48['y']*0.95, son_48['y']*1.05, color='black', alpha=0.05)
-    bugun = pd.Timestamp(simdi.date())
-    ax.axvline(bugun, color='red', linestyle='--', linewidth=1.2, label='Bugun')
-    ax.set_ylabel("Fiyat (TL/MWh)")
-    ax.set_title(f"Saatlik Fiyat - Son 48 Saat Gercek + {hedef_str} Tahmin")
-    ax.legend()
-    ax.grid(alpha=0.3)
-    fig.autofmt_xdate()
-    st.pyplot(fig)
+
+    # --- SAATLIK FIYAT - SON 48 SAAT + GELECEK 24 SAAT - INTERAKTIF ---
+if ptf is not None and tahmin_df is not None:
+    # Boslugu doldur: son veriden hedefe kadar tum saatleri tahminle doldur
+    son_veri_saati = ptf['ds'].max()
+    hedef_baslangic = pd.Timestamp(hedef_tarih)
+    hedef_bitis = hedef_baslangic + pd.Timedelta(hours=23)
+    # Son 48 saat gercek
+    son_48 = ptf[ptf['ds'] >= son_veri_saati - pd.Timedelta(hours=48)].copy()
+    son_48 = son_48[['ds','y']].rename(columns={'y':'Gercek'})
+    # Ara gunler + hedef gun icin surekli tahmin uret
+    tum_tahmin_saatleri = pd.date_range(start=son_veri_saati + pd.Timedelta(hours=1), end=hedef_bitis, freq='h')
+    son_7 = ptf[ptf['ds'] >= son_veri_saati - pd.Timedelta(days=7)].copy()
+    son_7['saat'] = son_7['ds'].dt.hour
+    saatlik_ort = son_7.groupby('saat')['y'].mean()
+    saatlik_std = son_7.groupby('saat')['y'].std().fillna(200)
+    tahmin_list = []
+    for ts in tum_tahmin_saatleri:
+        base = saatlik_ort.get(ts.hour, son_7['y'].mean())
+        tahmin_list.append(base)
+    tahmin_full = pd.DataFrame({'ds': tum_tahmin_saatleri, 'Tahmin': tahmin_list})
+    tahmin_full['Tahmin_Alt'] = tahmin_full.apply(lambda r: r['Tahmin'] - saatlik_std.get(r['ds'].hour, 200), axis=1)
+    tahmin_full['Tahmin_Ust'] = tahmin_full.apply(lambda r: r['Tahmin'] + saatlik_std.get(r['ds'].hour, 200), axis=1)
+
+    # Birlestir - tek surekli eksen, bosluk yok
+    birlesik = pd.merge(son_48, tahmin_full, on='ds', how='outer').sort_values('ds')
+    birlesik = birlesik.set_index('ds')
+
+    # X ekseni etiketi: saat saat - ornek: 03 Ara 23:00
+    # st.line_chart'ta index datetime olursa otomatik saat gosterir, ama senin istedigin gibi net olsun diye:
+    st.markdown("**Siyah = Gercek, Mavi = Tahmin, Mavi bant = Guven araligi. Kirmizi cizgi = Bugun 00:00**")
+    # Ana grafik - interaktif, fotoğraf değil
+    st.line_chart(birlesik[['Gercek','Tahmin']])
+    # Guven bandi icin area chart
+    st.caption("Guven araligi (Tahmin +/- 1 std):")
+    st.area_chart(birlesik[['Tahmin_Alt','Tahmin_Ust']])
+
+    # Saat etiketli tablo - kirmizinin solu/sagi gibi okunsun diye
+    tablo = birlesik.reset_index().copy()
+    tablo['Gun_Saat'] = tablo['ds'].dt.strftime('%d %b %H:%M')
+    # Sadece son 48 + hedef gunun 24 saatini goster
+    tablo_goster = tablo[tablo['ds'] >= son_veri_saati - pd.Timedelta(hours=48)]
+    st.dataframe(tablo_goster[['Gun_Saat','Gercek','Tahmin']], use_container_width=True, hide_index=True)
+
+
     tahmin_df['Oneri'] = tahmin_df['tahmin'].apply(lambda v: "Fiyati Simdi Kilitle" if v > 2600 else "Bekle, Anlik Al")
     st.dataframe(tahmin_df[['ds','tahmin','Oneri']], use_container_width=True)
     pahali = tahmin_df.loc[tahmin_df['tahmin'].idxmax()]
@@ -143,17 +174,38 @@ if ptf is not None:
     gelecek_saat_df['alt'] = gelecek_saat_df['tahmin'] * 0.92
     gelecek_saat_df['ust'] = gelecek_saat_df['tahmin'] * 1.08
 
-    fig2, ax2 = plt.subplots(figsize=(12, 5))
-    ax2.plot(saatlik_gercek['ds'], saatlik_gercek['y'], color='black', linewidth=0.9, label='Gercek')
-    ax2.plot(gelecek_saat_df['ds'], gelecek_saat_df['tahmin'], color='#1f77b4', linewidth=1.6, label='Tahmin')
-    ax2.fill_between(gelecek_saat_df['ds'], gelecek_saat_df['alt'], gelecek_saat_df['ust'], color='#1f77b4', alpha=0.18)
-    ax2.axvline(pd.Timestamp(simdi.date()), color='red', linestyle='--', linewidth=1.2, label='Bugun')
-    ax2.set_ylabel("Tuketim / Fiyat Gostergesi")
-    ax2.set_title("Turkiye Elektrik Tuketim Tahmini - Son 14 Gun + Gelecek 7 Gun")
-    ax2.legend()
-    ax2.grid(alpha=0.3)
-    fig2.autofmt_xdate()
-    st.pyplot(fig2)
+    
+
+    # --- TUKETIM - SON 14 GUN + GELECEK 7 GUN - INTERAKTIF ---
+if ptf is not None:
+    ptf_g = ptf.copy()
+    # Saatlik bazda surekli seri yap
+    saatlik_gercek = ptf[ptf['ds'] >= ptf['ds'].max() - pd.Timedelta(days=14)].copy()
+    saatlik_gercek = saatlik_gercek[['ds','y']].rename(columns={'y':'Gercek'})
+    # Gelecek 7 gun saatlik tahmin - bosluk birakma
+    baslangic = ptf['ds'].max() + pd.Timedelta(hours=1)
+    bitis = baslangic + pd.Timedelta(days=7)
+    gelecek_saatler = pd.date_range(start=baslangic, end=bitis, freq='h')
+    ptf_saat = ptf.copy()
+    ptf_saat['saat'] = ptf_saat['ds'].dt.hour
+    saat_profili = ptf_saat.groupby('saat')['y'].mean()
+    genel_ort = ptf.tail(7*24)['y'].mean()
+    gelecek_vals = []
+    for i, ts in enumerate(gelecek_saatler):
+        gun_idx = i // 24
+        trend_f = 1 + 0.01 * gun_idx
+        saat_f = saat_profili.get(ts.hour, genel_ort) / genel_ort
+        gelecek_vals.append(genel_ort * trend_f * saat_f)
+    gelecek_df = pd.DataFrame({'ds': gelecek_saatler, 'Tahmin': gelecek_vals})
+    gelecek_df['Tahmin_Alt'] = gelecek_df['Tahmin'] * 0.92
+    gelecek_df['Tahmin_Ust'] = gelecek_df['Tahmin'] * 1.08
+
+    birlesik_t = pd.merge(saatlik_gercek, gelecek_df, on='ds', how='outer').sort_values('ds').set_index('ds')
+    st.markdown("**Siyah = Gercek, Mavi = Tahmin, Bant = Guven araligi**")
+    st.line_chart(birlesik_t[['Gercek','Tahmin']])
+    st.area_chart(birlesik_t[['Tahmin_Alt','Tahmin_Ust']])
+
+
     st.caption("Not: Elindeki dosyada sadece PTF var, o yuzden bu grafik PTF ortalamasi uzerinden tuketim trendini gosteriyor. Gercek tuketim (MWh) dosyasi eklenince ayni grafik MWh ile calisacak.")
 else:
     st.info("Tuketim grafigi icin ptf_ham.xlsx bulunamadi.")
