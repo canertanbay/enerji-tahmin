@@ -6,6 +6,7 @@ import datetime
 import urllib.request
 import json
 import altair as alt
+import os
 
 st.set_page_config(page_title="Enerji Tahmin Dashboard", layout="wide")
 
@@ -21,6 +22,12 @@ def tl0(v):
     s = f"{v:,.0f}"
     s = s.replace(",", "X").replace(".", ",").replace("X", ".")
     return f"₺{s}"
+
+def dogruluk_hesapla(tahmin, gercek):
+    # 1 - |Tahmin-Gercek|/Gercek, negatifse 0'a sabitle
+    if pd.isna(tahmin) or pd.isna(gercek) or gercek == 0:
+        return np.nan
+    return max(0.0, (1 - abs(tahmin - gercek) / abs(gercek)) * 100)
 
 try:
     st.image("https://enertiks.com.tr/assets/images/90179461114057930143.png", width=180)
@@ -39,25 +46,76 @@ else:
 hedef_str = hedef_tarih.strftime('%d %B %Y')
 bugun_baslangic = pd.Timestamp(simdi.date())
 
-# --- VERI ---
+# ============================================================
+# 1) EPIAS CANLI - ELECTRICITY SERVICE / MCP (PTF)
+# Dokuman: https://seffaflik.epias.com.tr/electricity-service/technical/tr/index.html
+# Servis: Day-Ahead Market / Market Clearing Price (mcp)
+# Natural-gas ve reporting-service LAZIM DEGIL.
+# ============================================================
+@st.cache_data(ttl=900)  # 15 dk'da bir tazele
+def epias_canli_ptf(gun_sayisi=10):
+    """EPİAŞ'tan son N günün PTF'sini çeker. Basarisiz olursa None döner."""
+    try:
+        from eptr2 import EPTR2
+        email = st.secrets.get("EPIAS_EMAIL", "")
+        password = st.secrets.get("EPIAS_PASSWORD", "")
+        if not email or not password:
+            return None, "Secrets'ta EPIAS_EMAIL / EPIAS_PASSWORD yok, Excel kullanılıyor."
+        eptr = EPTR2(username=email, password=password, recycle_tgt=True)
+        bitis = datetime.date.today()
+        baslangic = bitis - datetime.timedelta(days=gun_sayisi)
+        df = eptr.call("mcp", start_date=str(baslangic), end_date=str(bitis))
+        # eptr2 sütun isimleri: date, hour / price vb. olabilir, esnek çevir
+        df.columns = [c.lower() for c in df.columns]
+        # Tarih + saat birleştir
+        tarih_col = next((c for c in df.columns if 'date' in c or 'tarih' in c or 'day' in c), None)
+        saat_col = next((c for c in df.columns if 'hour' in c or 'saat' in c or 'period' in c), None)
+        fiyat_col = next((c for c in df.columns if 'price' in c or 'ptf' in c or 'mcp' in c or 'value' in c or 'fiyat' in c), None)
+        if tarih_col is None or fiyat_col is None:
+            return None, f"EPİAŞ sütunları tanınmadı: {list(df.columns)}"
+        out = pd.DataFrame()
+        if saat_col is not None:
+            out['ds'] = pd.to_datetime(df[tarih_col].astype(str) + ' ' + df[saat_col].astype(str) + ':00')
+        else:
+            out['ds'] = pd.to_datetime(df[tarih_col])
+        out['y'] = pd.to_numeric(df[fiyat_col], errors='coerce')
+        out = out.dropna().sort_values('ds').reset_index(drop=True)
+        return out, f"EPİAŞ canlı: {len(out)} saat, {out['ds'].min()} - {out['ds'].max()}"
+    except Exception as e:
+        return None, f"EPİAŞ canlı çekilemedi ({e}), Excel kullanılıyor."
 
+# --- VERI: EPIAS + EXCEL BİRLEŞTİR ---
 @st.cache_data(ttl=1800)
 def veri_yukle():
-    ptf = pd.read_excel("ptf_ham.xlsx")
-    ptf['ds'] = pd.to_datetime(ptf['Tarih'].astype(str) + ' ' + ptf['Saat'].astype(str))
-    ptf = ptf.rename(columns={'PTF (TL/MWh)': 'y'})
-    ptf = ptf.sort_values('ds').reset_index(drop=True)
-    return ptf
+    # 1) Excel (yedek)
+    try:
+        ptf_excel = pd.read_excel("ptf_ham.xlsx")
+        ptf_excel['ds'] = pd.to_datetime(ptf_excel['Tarih'].astype(str) + ' ' + ptf_excel['Saat'].astype(str))
+        ptf_excel = ptf_excel.rename(columns={'PTF (TL/MWh)': 'y'})
+        ptf_excel = ptf_excel[['ds', 'y']].sort_values('ds').reset_index(drop=True)
+    except Exception:
+        ptf_excel = pd.DataFrame(columns=['ds', 'y'])
 
-
+    # 2) EPİAŞ canlı (varsa Excel'in üstüne yazar)
+    epias_df, epias_mesaj = epias_canli_ptf(gun_sayisi=10)
+    if epias_df is not None and len(epias_df) > 0:
+        birlesik = pd.concat([ptf_excel, epias_df]).drop_duplicates('ds', keep='last').sort_values('ds').reset_index(drop=True)
+        st.caption(f"📡 Veri kaynağı: EPİAŞ canlı (electricity-service / mcp) + Excel yedek. {epias_mesaj}")
+        # Canlıyı Excel'e de yaz ki, Secrets yokken bile güncel kalsın
+        try:
+            birlesik.to_excel("ptf_ham.xlsx", index=False)
+        except:
+            pass
+        return birlesik
+    else:
+        st.caption(f"📁 Veri kaynağı: ptf_ham.xlsx (Excel). {epias_mesaj}")
+        return ptf_excel
 
 ptf = veri_yukle()
 
-# --- HAVA VERISI: GECMIS ARSIV + GELECEK TAHMIN ---
+# --- HAVA VERISI ---
 @st.cache_data(ttl=3600)
 def hava_gecmis_ve_gelecek():
-    # Kayseri: lat 38.72 lon 35.48
-    # Gecmis 14 gun arsiv
     bugun = datetime.date.today()
     baslangic = bugun - datetime.timedelta(days=14)
     url_arsiv = f"https://archive-api.open-meteo.com/v1/archive?latitude=38.72&longitude=35.48&start_date={baslangic}&end_date={bugun}&hourly=temperature_2m,precipitation,wind_speed_10m&timezone=Europe%2FIstanbul"
@@ -96,7 +154,6 @@ def model_klasik(ptf, baslangic, bitis):
 @st.cache_resource
 def model_prophet_egit(ptf):
     from prophet import Prophet
-    # Son 60 gun ile egit, hizli olsun
     df = ptf[ptf['ds'] >= ptf['ds'].max() - pd.Timedelta(days=60)][['ds','y']].copy()
     m = Prophet(daily_seasonality=True, weekly_seasonality=True, yearly_seasonality=False, changepoint_prior_scale=0.05)
     m.fit(df)
@@ -113,7 +170,7 @@ def model_prophet_tahmin(ptf, baslangic, bitis):
         st.warning(f"Prophet calismadi: {e}")
         return pd.DataFrame({'ds': pd.date_range(start=baslangic, end=bitis, freq='h'), 'Prophet': np.nan})
 
-# --- MODEL 3: AKILLI - SKLEARN + HAVA ---
+# --- MODEL 3: AKILLI ---
 @st.cache_resource
 def model_akilli_egit(ptf, hava_df):
     from sklearn.ensemble import HistGradientBoostingRegressor
@@ -126,7 +183,6 @@ def model_akilli_egit(ptf, hava_df):
     df['gun_hafta'] = df['ds'].dt.dayofweek
     df['gun_yil'] = df['ds'].dt.dayofyear
     df['trend'] = np.arange(len(df))
-    # Lag: 24 saat once ve 168 saat once (1 hafta)
     df['lag24'] = df['y'].shift(24)
     df['lag168'] = df['y'].shift(168)
     df = df.dropna()
@@ -141,17 +197,14 @@ def model_akilli_tahmin(ptf, hava_df, baslangic, bitis):
         model, son_trend, son_veri = model_akilli_egit(ptf, hava_df)
         saatler = pd.date_range(start=baslangic, end=bitis, freq='h')
         rows = []
-        # Recursive: lag icin onceki tahminleri kullan
         gecmis_y = ptf.set_index('ds')['y'].to_dict()
         tahmin_sozluk = {}
         for i, ts in enumerate(saatler):
-            # Hava
             h = hava_df[hava_df['ds'] == ts]
             if len(h) > 0:
                 sic, ruz, yag = h.iloc[0]['sicaklik'], h.iloc[0]['ruzgar'], h.iloc[0]['yagis']
             else:
                 sic, ruz, yag = 10, 10, 0
-            # Laglar
             lag24_ts = ts - pd.Timedelta(hours=24)
             lag168_ts = ts - pd.Timedelta(hours=168)
             lag24 = tahmin_sozluk.get(lag24_ts, gecmis_y.get(lag24_ts, ptf['y'].mean()))
@@ -166,7 +219,7 @@ def model_akilli_tahmin(ptf, hava_df, baslangic, bitis):
         st.warning(f"Akilli model calismadi: {e}")
         return pd.DataFrame({'ds': pd.date_range(start=baslangic, end=bitis, freq='h'), 'Akilli': np.nan})
 
-# --- 1. ONERI - 3 MODEL ORTALAMASI ---
+# --- 1. ONERI ---
 st.markdown(f"### Bugunku Oneri - {hedef_str} Icin")
 st.caption(f"Gun dongumuz 13:00. Su an {simdi.strftime('%H:%M')}. {hedef_aciklama}")
 if ptf is not None:
@@ -189,10 +242,10 @@ if ptf is not None:
     else:
         st.success(f"{hedef_str} ICIN BEKLE, ANLIK AL - 3 model ortalamasi {tl(ort)}. Henuz aciklanmadi.")
 
-# --- GRAFIK FONKSIYONU: GERCEK + 3 MODEL ---
+# --- GRAFIK: GERCEK (EPIAS CANLI) + 3 MODEL ---
 def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik):
     st.markdown(f"### {baslik}")
-    st.caption("Siyah = Gercek, Mavi = Klasik, Turuncu = Prophet, Yesil = Akilli (Hava). Gercek bugunde biter, modeller devam eder.")
+    st.caption("Siyah = Gercek (EPİAŞ canlı), Mavi = Klasik, Turuncu = Prophet, Yesil = Akilli (Hava). Gercek bugunde biter, modeller devam eder.")
     gercek = ptf[(ptf['ds'] >= baslangic) & (ptf['ds'] <= ptf['ds'].max())][['ds','y']].rename(columns={'y':'Gercek'})
     with st.spinner("Modeller hesaplaniyor..."):
         df_k = model_klasik(ptf, baslangic, bitis)
@@ -201,11 +254,10 @@ def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik):
     birlesik = gercek.merge(df_k, on='ds', how='outer').merge(df_p, on='ds', how='outer').merge(df_a, on='ds', how='outer').sort_values('ds')
     birlesik.loc[birlesik['ds'] > ptf['ds'].max(), 'Gercek'] = np.nan
     for col in ['Klasik','Prophet','Akilli']:
-        birlesik[f'{col}_Dogruluk'] = (1 - (birlesik['Gercek'] - birlesik[col]).abs() / birlesik['Gercek']) * 100
+        birlesik[f'{col}_Dogruluk'] = birlesik.apply(lambda r: dogruluk_hesapla(r[col], r['Gercek']), axis=1)
     gecerli = birlesik.dropna(subset=['Gercek'])
     if len(gecerli) > 0:
         st.info(f"Gecmiste ortalama dogruluk - Klasik: %{gecerli['Klasik_Dogruluk'].mean():.1f} | Prophet: %{gecerli['Prophet_Dogruluk'].mean():.1f} | Akilli: %{gecerli['Akilli_Dogruluk'].mean():.1f}")
-    # Tooltip icin formatli
     for col in ['Gercek','Klasik','Prophet','Akilli']:
         birlesik[f'{col}_TL'] = birlesik[col].apply(tl)
     birlesik['Saat_Etiketi'] = birlesik['ds'].dt.strftime('%d %b %H:%M')
@@ -224,22 +276,61 @@ def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik):
     bugun_rule = alt.Chart(pd.DataFrame({'x': [bugun_baslangic]})).mark_rule(color='red', strokeDash=[6,4]).encode(x='x:T')
     chart = (l_gercek + l_klasik + l_prophet + l_akilli + bugun_rule).properties(height=420).interactive()
     st.altair_chart(chart, use_container_width=True)
-    st.markdown("**Siyah = Gercek** &nbsp; **Mavi = Klasik** &nbsp; **Turuncu = Prophet** &nbsp; **Yesil = Akilli (Hava)** &nbsp; **Kirmizi = Bugun**")
+    st.markdown("**Siyah = Gercek (EPİAŞ canlı)** &nbsp; **Mavi = Klasik** &nbsp; **Turuncu = Prophet** &nbsp; **Yesil = Akilli (Hava)** &nbsp; **Kirmizi = Bugun**")
     return birlesik
 
-# --- 2. SAATLIK ---
+# --- 2. SAATLIK + 2 TABLO ---
 st.markdown("---")
 if ptf is not None:
     bas = ptf['ds'].max() - pd.Timedelta(hours=48)
     bit = pd.Timestamp(hedef_tarih) + pd.Timedelta(hours=23)
     birlesik_saatlik = uc_model_grafik(ptf, hava_df, bas, bit, f"{hedef_str} Icin Saatlik Fiyat - Son 48 Saat + Gelecek Tahmin - 3 Model")
-    # Tablo: hedef gun
+    # Tablo 1: Hedef gün tahmini (eskisi gibi)
     tablo = birlesik_saatlik[birlesik_saatlik['ds'].dt.date == hedef_tarih].copy()
     tablo['Tarih Saat'] = tablo['ds'].dt.strftime('%d %b %H:%M')
     for col in ['Gercek','Klasik','Prophet','Akilli']:
         tablo[col] = tablo[col].apply(tl)
     tablo['Ortalama'] = birlesik_saatlik[birlesik_saatlik['ds'].dt.date == hedef_tarih][['Klasik','Prophet','Akilli']].mean(axis=1).apply(tl)
+    st.markdown(f"#### {hedef_str} Tahmin Tablosu (Henüz Açıklanmadı)")
     st.dataframe(tablo[['Tarih Saat','Gercek','Klasik','Prophet','Akilli','Ortalama']], use_container_width=True, hide_index=True)
+
+    # --- TABLO 2 (YENİ): SON AÇIKLANAN GÜN - GERÇEK + DOĞRULUK % ---
+    st.markdown("---")
+    st.markdown("#### Son Açıklanan Gün - Gerçek vs Tahmin Doğruluk (%)")
+    st.caption("Bu tablo, EPİAŞ'tan canlı gelen son tam günün gerçeğini, o gün için önceden yaptığımız tahminlerle karşılaştırır. Doğruluk = 100 - |Tahmin-Gerçek|/Gerçek*100 (negatifse %0).")
+    son_gun = ptf['ds'].max().date()
+    # Son gün için geriye dönük tahmin: o günden önceki veriyle modelleri çalıştır
+    son_bas = pd.Timestamp(son_gun)
+    son_bitis = son_bas + pd.Timedelta(hours=23)
+    ptf_kesik = ptf[ptf['ds'] < son_bas].copy()
+    if len(ptf_kesik) > 100:
+        with st.spinner(f"{son_gun} için geriye dönük tahmin hesaplanıyor..."):
+            dk = model_klasik(ptf_kesik, son_bas, son_bitis)
+            dp = model_prophet_tahmin(ptf_kesik, son_bas, son_bitis)
+            da = model_akilli_tahmin(ptf_kesik, hava_df, son_bas, son_bitis)
+        gercek_son = ptf[(ptf['ds'] >= son_bas) & (ptf['ds'] <= son_bitis)][['ds','y']].rename(columns={'y':'Gercek'})
+        dogruluk_df = gercek_son.merge(dk, on='ds').merge(dp, on='ds').merge(da, on='ds')
+        for col in ['Klasik','Prophet','Akilli']:
+            dogruluk_df[f'{col}_Dogruluk'] = dogruluk_df.apply(lambda r: dogruluk_hesapla(r[col], r['Gercek']), axis=1)
+        dogruluk_df['Ortalama'] = dogruluk_df[['Klasik','Prophet','Akilli']].mean(axis=1)
+        dogruluk_df['Ortalama_Dogruluk'] = dogruluk_df.apply(lambda r: dogruluk_hesapla(r['Ortalama'], r['Gercek']), axis=1)
+
+        # Özet metrikler
+        o1, o2, o3, o4 = st.columns(4)
+        o1.metric("Klasik Ort. Doğruluk", f"%{dogruluk_df['Klasik_Dogruluk'].mean():.1f}")
+        o2.metric("Prophet Ort. Doğruluk", f"%{dogruluk_df['Prophet_Dogruluk'].mean():.1f}")
+        o3.metric("Akıllı Ort. Doğruluk", f"%{dogruluk_df['Akilli_Dogruluk'].mean():.1f}")
+        o4.metric(f"{son_gun} Gerçek Ort.", tl(dogruluk_df['Gercek'].mean()))
+
+        # Gösterim tablosu: Her model için "Tahmin (%Doğruluk)" formatı
+        goster = pd.DataFrame()
+        goster['Tarih Saat'] = dogruluk_df['ds'].dt.strftime('%d %b %H:%M')
+        goster['Gerçek'] = dogruluk_df['Gercek'].apply(tl)
+        for col in ['Klasik','Prophet','Akilli','Ortalama']:
+            goster[col] = dogruluk_df.apply(lambda r: f"{tl(r[col])} (%{r[f'{col}_Dogruluk']:.1f})", axis=1)
+        st.dataframe(goster, use_container_width=True, hide_index=True)
+    else:
+        st.info("Son açıklanan gün için geriye dönük tahmin hesaplanamadı (yeterli geçmiş veri yok).")
 
 # --- 3. TUKETIM ---
 st.markdown("---")
@@ -316,12 +407,9 @@ view = pdk.ViewState(latitude=39.0, longitude=35.2, zoom=5.2)
 st.pydeck_chart(pdk.Deck(layers=[layer], initial_view_state=view, tooltip={"text": "{Tesis}\nTip: {Tip}\nSehir: {Sehir}\nGuc: {Guc}"}))
 st.dataframe(tesisler[["Tesis","Tip","Sehir","Guc","Durum","Yillik Uretim"]], use_container_width=True, hide_index=True)
 
-
 # --- LOG BIRIKTIRME ---
-import os
 try:
     log_dosyasi = "tahmin_log.csv"
-    # Hedef gun icin 3 model ortalamalari
     log_satir = pd.DataFrame([{
         'calisma_zamani': simdi.strftime('%Y-%m-%d %H:%M'),
         'hedef_tarih': str(hedef_tarih),
@@ -338,4 +426,3 @@ try:
         log_satir.to_csv(log_dosyasi, index=False)
 except Exception as e:
     pass
-
