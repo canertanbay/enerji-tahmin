@@ -8,6 +8,9 @@ import json
 import altair as alt
 import os
 
+from zoneinfo import ZoneInfo
+TR = ZoneInfo("Europe/Istanbul")
+
 st.set_page_config(page_title="Enerji Tahmin Dashboard", layout="wide")
 
 def tl(v):
@@ -36,7 +39,7 @@ except:
 st.title("Enerji Fiyat ve Tuketim Dashboard")
 
 # --- 13:00 GUN DONGUSU ---
-simdi = datetime.datetime.now()
+simdi = datetime.datetime.now(TR)
 if simdi.hour < 13:
     hedef_tarih = simdi.date() + datetime.timedelta(days=1)
     hedef_aciklama = "Saat 13:00'e kadar, yarin henuz aciklanmadi. Yarini tahmin ediyoruz."
@@ -62,7 +65,7 @@ def epias_canli_ptf(gun_sayisi=10):
         if not email or not password:
             return None, "Secrets'ta EPIAS_EMAIL / EPIAS_PASSWORD yok, Excel kullanılıyor."
         eptr = EPTR2(username=email, password=password, recycle_tgt=True)
-        bitis = datetime.date.today()
+        bitis = datetime.datetime.now(TR).date()
         baslangic = bitis - datetime.timedelta(days=gun_sayisi)
         df = eptr.call("mcp", start_date=str(baslangic), end_date=str(bitis))
         # eptr2 sütun isimleri: date, hour / price vb. olabilir, esnek çevir
@@ -101,7 +104,9 @@ def veri_yukle():
     if epias_df is not None and len(epias_df) > 0:
         # --- FIX: İki kaynağın da ds'sini timezone'suz datetime yap ---
         for _df in [ptf_excel, epias_df]:
-            _df['ds'] = pd.to_datetime(_df['ds'], errors='coerce', utc=True).dt.tz_convert(None)
+            _df['ds'] = pd.to_datetime(_df['ds'], errors='coerce')
+            if hasattr(_df['ds'].dt, 'tz') and _df['ds'].dt.tz is not None:
+                _df['ds'] = _df['ds'].dt.tz_convert(TR).dt.tz_localize(None)
             _df['y'] = pd.to_numeric(_df['y'], errors='coerce')
         ptf_excel = ptf_excel.dropna(subset=['ds'])
         epias_df = epias_df.dropna(subset=['ds'])
@@ -122,7 +127,7 @@ ptf = veri_yukle()
 # --- HAVA VERISI ---
 @st.cache_data(ttl=3600)
 def hava_gecmis_ve_gelecek():
-    bugun = datetime.date.today()
+    bugun = datetime.datetime.now(TR).date()
     baslangic = bugun - datetime.timedelta(days=14)
     url_arsiv = f"https://archive-api.open-meteo.com/v1/archive?latitude=38.72&longitude=35.48&start_date={baslangic}&end_date={bugun}&hourly=temperature_2m,precipitation,wind_speed_10m&timezone=Europe%2FIstanbul"
     url_tahmin = f"https://api.open-meteo.com/v1/forecast?latitude=38.72&longitude=35.48&hourly=temperature_2m,precipitation,wind_speed_10m&models=ecmwf_ifs&forecast_days=7&timezone=Europe%2FIstanbul"
@@ -408,14 +413,14 @@ col_h1, col_h2 = st.columns(2)
 with col_h1:
     st.markdown("**Kaynak 1: ECMWF**")
     if len(hava_df) > 0:
-        son48 = hava_df[hava_df['ds'] >= pd.Timestamp.now() - pd.Timedelta(hours=1)].head(48)
+        son48 = hava_df[hava_df['ds'] >= pd.Timestamp(datetime.datetime.now(TR)) - pd.Timedelta(hours=1)].head(48)
         st.line_chart(son48, x='ds', y='sicaklik')
         st.caption(f"Ort sicaklik: {son48['sicaklik'].mean():.1f} C")
 with col_h2:
     st.markdown("**Kaynak 2: GFS - Akilli Modele Giren Hava**")
     st.info("Akilli model, yandaki ECMWF + arsiv havasini kullaniyor: Sicaklik, Ruzgar, Yagis. Soguk hava -> Isitma -> Fiyat artar, Ruzgarli -> RES uretimi artar -> Fiyat duser.")
     if len(hava_df) > 0:
-        st.dataframe(hava_df[hava_df['ds'] >= pd.Timestamp.now()].head(24), use_container_width=True, hide_index=True)
+        st.dataframe(hava_df[hava_df['ds'] >= pd.Timestamp(datetime.datetime.now(TR))].head(24), use_container_width=True, hide_index=True)
 
 # --- 5. KAR + PERFORMANS ---
 st.markdown("---")
