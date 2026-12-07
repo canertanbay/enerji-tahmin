@@ -261,9 +261,26 @@ def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik):
     birlesik.loc[birlesik['ds'] > ptf['ds'].max(), 'Gercek'] = np.nan
     for col in ['Klasik','Prophet','Akilli']:
         birlesik[f'{col}_Dogruluk'] = birlesik.apply(lambda r: dogruluk_hesapla(r[col], r['Gercek']), axis=1)
+
+    # --- 1. MADDE: 2'Lİ DOĞRULUK HESABI ---
+    def iki_dogruluk(gercek_serisi, tahmin_serisi):
+        gecerli = pd.DataFrame({'g': gercek_serisi, 't': tahmin_serisi}).dropna()
+        if len(gecerli) == 0:
+            return 0, 0
+        # 1. Günlük ortalama fiyat doğruluğu
+        gunluk_ort = max(0, 100 - abs(gecerli['t'].mean() - gecerli['g'].mean()) / gecerli['g'].mean() * 100)
+        # 2. Saatlik doğrulukların ortalaması
+        saatlik_ort = (100 - abs(gecerli['t'] - gecerli['g']) / gecerli['g'] * 100).clip(lower=0).mean()
+        return gunluk_ort, saatlik_ort
+
     gecerli = birlesik.dropna(subset=['Gercek'])
     if len(gecerli) > 0:
-        st.info(f"Gecmiste ortalama dogruluk - Klasik: %{gecerli['Klasik_Dogruluk'].mean():.1f} | Prophet: %{gecerli['Prophet_Dogruluk'].mean():.1f} | Akilli: %{gecerli['Akilli_Dogruluk'].mean():.1f}")
+        k_gunluk, k_saatlik = iki_dogruluk(gecerli['Gercek'], gecerli['Klasik'])
+        p_gunluk, p_saatlik = iki_dogruluk(gecerli['Gercek'], gecerli['Prophet'])
+        a_gunluk, a_saatlik = iki_dogruluk(gecerli['Gercek'], gecerli['Akilli'])
+        st.info(f"Gecmiste ortalama dogruluk (Günlük Ort. / Saatlik Ort.) - Klasik: %{k_gunluk:.1f} / %{k_saatlik:.1f} | Prophet: %{p_gunluk:.1f} / %{p_saatlik:.1f} | Akilli: %{a_gunluk:.1f} / %{a_saatlik:.1f}")
+        st.caption("Soldaki değer: Günlük Ortalama Fiyat Doğruluğu | Sağdaki değer: Saatlik Doğrulukların Ortalaması")
+
     for col in ['Gercek','Klasik','Prophet','Akilli']:
         birlesik[f'{col}_TL'] = birlesik[col].apply(tl)
     birlesik['Saat_Etiketi'] = birlesik['ds'].dt.strftime('%d %b %H:%M')
@@ -283,6 +300,44 @@ def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik):
     chart = (l_gercek + l_klasik + l_prophet + l_akilli + bugun_rule).properties(height=420).interactive()
     st.altair_chart(chart, use_container_width=True)
     st.markdown("**Siyah = Gercek (EPİAŞ canlı)** &nbsp; **Mavi = Klasik** &nbsp; **Turuncu = Prophet** &nbsp; **Yesil = Akilli (Hava)** &nbsp; **Kirmizi = Bugun**")
+
+    # --- 2. MADDE: RENKLİ TABLO - SADECE (%XX) KISMI RENKLİ ---
+    def renkli_hucre(fiyat, dogruluk):
+        if pd.isna(fiyat) or pd.isna(dogruluk):
+            return "-"
+        if dogruluk >= 90:
+            renk = "#16a34a"
+        elif dogruluk >= 80:
+            renk = "#ea580c"
+        else:
+            renk = "#dc2626"
+        return f"₺{fiyat:,.2f} <span style='color:{renk}; font-weight:700;'>(%{dogruluk:.1f})</span>"
+
+    st.markdown("#### 📋 Saatlik Doğruluk Tablosu")
+    satirlar = ""
+    tablo_df = birlesik.dropna(subset=['Gercek']).copy()
+    for _, r in tablo_df.iterrows():
+        satirlar += f"""
+        <tr>
+            <td style="padding:7px; border-bottom:1px solid #e2e8f0;">{r['ds'].strftime('%d %b %H:%M')}</td>
+            <td style="padding:7px; border-bottom:1px solid #e2e8f0;">₺{r['Gercek']:,.2f}</td>
+            <td style="padding:7px; border-bottom:1px solid #e2e8f0;">{renkli_hucre(r['Klasik'], r['Klasik_Dogruluk'])}</td>
+            <td style="padding:7px; border-bottom:1px solid #e2e8f0;">{renkli_hucre(r['Prophet'], r['Prophet_Dogruluk'])}</td>
+            <td style="padding:7px; border-bottom:1px solid #e2e8f0;">{renkli_hucre(r['Akilli'], r['Akilli_Dogruluk'])}</td>
+        </tr>"""
+    st.markdown(f"""
+    <table style="width:100%; border-collapse:collapse; font-size:14px;">
+    <thead><tr style="background:#f8fafc;">
+    <th style="text-align:left; padding:8px;">Tarih Saat</th>
+    <th style="text-align:left; padding:8px;">Gerçek</th>
+    <th style="text-align:left; padding:8px;">Klasik</th>
+    <th style="text-align:left; padding:8px;">Prophet</th>
+    <th style="text-align:left; padding:8px;">Akıllı</th>
+    </tr></thead>
+    <tbody>{satirlar}</tbody>
+    </table>
+    """, unsafe_allow_html=True)
+
     return birlesik
 
 # --- 2. SAATLIK + 2 TABLO ---
