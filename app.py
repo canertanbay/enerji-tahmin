@@ -315,7 +315,7 @@ def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik):
 
     st.markdown("#### 📋 Saatlik Doğruluk Tablosu")
     satirlar = ""
-    tablo_df = birlesik.dropna(subset=['Gercek']).copy()
+    tablo_df = birlesik[birlesik['ds'] >= bugun_baslangic].copy()
     for _, r in tablo_df.iterrows():
         satirlar += f"""
         <tr>
