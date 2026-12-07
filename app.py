@@ -90,7 +90,7 @@ def veri_yukle():
     # 1) Excel (yedek)
     try:
         ptf_excel = pd.read_excel("ptf_ham.xlsx")
-        ptf_excel['ds'] = pd.to_datetime(ptf_excel['Tarih'].astype(str) + ' ' + ptf_excel['Saat'].astype(str))
+        ptf_excel['ds'] = pd.to_datetime(ptf_excel['Tarih'].astype(str) + ' ' + ptf_excel['Saat'].astype(str), errors='coerce')
         ptf_excel = ptf_excel.rename(columns={'PTF (TL/MWh)': 'y'})
         ptf_excel = ptf_excel[['ds', 'y']].sort_values('ds').reset_index(drop=True)
     except Exception:
@@ -99,9 +99,14 @@ def veri_yukle():
     # 2) EPİAŞ canlı (varsa Excel'in üstüne yazar)
     epias_df, epias_mesaj = epias_canli_ptf(gun_sayisi=10)
     if epias_df is not None and len(epias_df) > 0:
+        # --- FIX: İki kaynağın da ds'sini timezone'suz datetime yap ---
+        for _df in [ptf_excel, epias_df]:
+            _df['ds'] = pd.to_datetime(_df['ds'], errors='coerce', utc=True).dt.tz_convert(None)
+            _df['y'] = pd.to_numeric(_df['y'], errors='coerce')
+        ptf_excel = ptf_excel.dropna(subset=['ds'])
+        epias_df = epias_df.dropna(subset=['ds'])
         birlesik = pd.concat([ptf_excel, epias_df]).drop_duplicates('ds', keep='last').sort_values('ds').reset_index(drop=True)
         st.caption(f"📡 Veri kaynağı: EPİAŞ canlı (electricity-service / mcp) + Excel yedek. {epias_mesaj}")
-        # Canlıyı Excel'e de yaz ki, Secrets yokken bile güncel kalsın
         try:
             birlesik.to_excel("ptf_ham.xlsx", index=False)
         except:
@@ -110,6 +115,7 @@ def veri_yukle():
     else:
         st.caption(f"📁 Veri kaynağı: ptf_ham.xlsx (Excel). {epias_mesaj}")
         return ptf_excel
+
 
 ptf = veri_yukle()
 
