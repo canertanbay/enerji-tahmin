@@ -237,7 +237,7 @@ if ptf is not None:
     else:
         st.success(f"{hedef_str} ICIN BEKLE, ANLIK AL - 3 model ortalamasi {tl(ort)}. Henuz aciklanmadi.")
 
-def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik, tablo_goster=True, tablo_tumu=False):
+def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik, tablo_goster=True, tablo_tumu=False, tablo_gunluk=False):
     st.markdown(f"### {baslik}")
     st.caption("Siyah = Gercek (EPİAŞ canlı), Mavi = Klasik, Turuncu = Prophet, Yesil = Akilli (Hava). Gercek bugunde biter, modeller devam eder.")
     gercek = ptf[(ptf['ds'] >= baslangic) & (ptf['ds'] <= ptf['ds'].max())][['ds','y']].rename(columns={'y':'Gercek'})
@@ -296,17 +296,38 @@ def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik, tablo_goster=True, t
         else:
             renk = "#dc2626"
         return f"₺{fiyat:,.2f} <span style='color:{renk}; font-weight:700;'>(%{dogruluk:.1f})</span>"
-    st.markdown("#### 📋 Saatlik Doğruluk Tablosu")
     satirlar = ""
     if tablo_tumu:
         tablo_df = birlesik.copy()
     else:
         tablo_df = birlesik[(birlesik['ds'] >= bugun_baslangic) & (birlesik['ds'] < bugun_baslangic + pd.Timedelta(days=3))].copy()
+
+    # Tüketim tablosu için günlük özet - saatlik değil, günlük ortalama
+    if tablo_gunluk:
+        gunluk = birlesik.copy()
+        gunluk['gun'] = gunluk['ds'].dt.date
+        ozet = gunluk.groupby('gun').agg(
+            Gercek=('Gercek', 'mean'),
+            Klasik=('Klasik', 'mean'),
+            Prophet=('Prophet', 'mean'),
+            Akilli=('Akilli', 'mean')
+        ).reset_index()
+        for col in ['Klasik','Prophet','Akilli']:
+            ozet[f'{col}_Dogruluk'] = ozet.apply(lambda r: dogruluk_hesapla(r[col], r['Gercek']), axis=1)
+        # Tabloda göstermek için ds sütununu gün başına çevir
+        ozet['ds'] = pd.to_datetime(ozet['gun'])
+        tablo_df = ozet
+        # Başlığı da günlük yap
+        st.markdown("#### 📋 Günlük Özet Tablosu (Ortalama)")
+    else:
+        st.markdown("#### 📋 Saatlik Doğruluk Tablosu")
+
+
     for _, r in tablo_df.iterrows():
         gercek_hucre = tl(r['Gercek']) if pd.notna(r['Gercek']) else "-"
         satirlar += f"""
         <tr>
-            <td style="padding:7px; border-bottom:1px solid #e2e8f0;">{r['ds'].strftime('%d %b %H:%M')}</td>
+            <td style="padding:7px; border-bottom:1px solid #e2e8f0;">{r['ds'].strftime('%d %b %Y' if tablo_gunluk else '%d %b %H:%M')}</td>
             <td style="padding:7px; border-bottom:1px solid #e2e8f0;">{gercek_hucre}</td>
             <td style="padding:7px; border-bottom:1px solid #e2e8f0;">{renkli_hucre(r['Klasik'], r['Klasik_Dogruluk'])}</td>
             <td style="padding:7px; border-bottom:1px solid #e2e8f0;">{renkli_hucre(r['Prophet'], r['Prophet_Dogruluk'])}</td>
@@ -315,7 +336,7 @@ def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik, tablo_goster=True, t
     st.markdown(f"""
     <table style="width:100%; border-collapse:collapse; font-size:14px;">
     <thead><tr style="background:#f8fafc;">
-    <th style="text-align:left; padding:8px;">Tarih Saat</th>
+    <th style="text-align:left; padding:8px;">Tarih</th>
     <th style="text-align:left; padding:8px;">Gerçek</th>
     <th style="text-align:left; padding:8px;">Klasik</th>
     <th style="text-align:left; padding:8px;">Prophet</th>
@@ -337,7 +358,7 @@ st.markdown("---")
 if ptf is not None:
     bas2 = ptf['ds'].max() - pd.Timedelta(days=14)
     bit2 = ptf['ds'].max() + pd.Timedelta(days=7)
-    uc_model_grafik(ptf, hava_df, bas2, bit2, "Turkiye Elektrik Tuketim Tahmini - Son 14 Gun + Gelecek 7 Gun - 3 Model", tablo_goster=True, tablo_tumu=True)
+    uc_model_grafik(ptf, hava_df, bas2, bit2, "Turkiye Elektrik Tuketim Tahmini - Son 14 Gun + Gelecek 7 Gun - 3 Model", tablo_goster=True, tablo_tumu=True, tablo_gunluk=True)
     st.caption("Not: Elindeki dosyada sadece PTF var, o yuzden bu grafik PTF ortalamasi uzerinden trendi gosteriyor.")
 
 st.markdown("---")
