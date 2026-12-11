@@ -49,6 +49,27 @@ else:
 hedef_str = hedef_tarih.strftime('%d %B %Y')
 bugun_baslangic = pd.Timestamp(simdi.date())
 
+# ============================================================
+# 1) EPIAS CANLI - IKYE BOLUNMUS SORGU
+# Neden: Yarin henuz aciklanmadiysa, yarini iceren tek sorgu
+# tum sorguyu reddediyor. O yuzden Gecmis+Bugun ayri, Yarin ayri.
+# ============================================================
+def _epias_parse(df_ham):
+    df_ham.columns = [c.lower() for c in df_ham.columns]
+    tarih_col = next((c for c in df_ham.columns if 'date' in c or 'tarih' in c or 'day' in c), None)
+    saat_col = next((c for c in df_ham.columns if 'hour' in c or 'saat' in c or 'period' in c), None)
+    fiyat_col = next((c for c in df_ham.columns if 'price' in c or 'ptf' in c or 'mcp' in c or 'value' in c or 'fiyat' in c), None)
+    if tarih_col is None or fiyat_col is None:
+        return None
+    out = pd.DataFrame()
+    if saat_col is not None:
+        out['ds'] = pd.to_datetime(df_ham[tarih_col].astype(str) + ' ' + df_ham[saat_col].astype(str) + ':00', errors='coerce')
+    else:
+        out['ds'] = pd.to_datetime(df_ham[tarih_col], errors='coerce')
+    out['y'] = pd.to_numeric(df_ham[fiyat_col], errors='coerce')
+    out = out.dropna(subset=['ds']).sort_values('ds').reset_index(drop=True)
+    return out
+
 @st.cache_data(ttl=900)
 def epias_canli_ptf(gun_sayisi=10):
     try:
@@ -56,31 +77,42 @@ def epias_canli_ptf(gun_sayisi=10):
         email = st.secrets.get("EPIAS_EMAIL", "")
         password = st.secrets.get("EPIAS_PASSWORD", "")
         if not email or not password:
-            return None, "Secrets'ta EPIAS_EMAIL / EPIAS_PASSWORD yok, Excel kullanılıyor."
+            return None, "Secrets'ta EPIAS_EMAIL / EPIAS_PASSWORD yok, Excel yedek kullanılıyor."
         eptr = EPTR2(username=email, password=password, recycle_tgt=True)
-        # FIX: Yarin aciklanan MCP'yi de cekmek icin +1 gun
-        bitis = datetime.datetime.now(TR).date() + datetime.timedelta(days=1)
-        baslangic = bitis - datetime.timedelta(days=gun_sayisi)
-        df = eptr.call("mcp", start_date=str(baslangic), end_date=str(bitis))
-        df.columns = [c.lower() for c in df.columns]
-        tarih_col = next((c for c in df.columns if 'date' in c or 'tarih' in c or 'day' in c), None)
-        saat_col = next((c for c in df.columns if 'hour' in c or 'saat' in c or 'period' in c), None)
-        fiyat_col = next((c for c in df.columns if 'price' in c or 'ptf' in c or 'mcp' in c or 'value' in c or 'fiyat' in c), None)
-        if tarih_col is None or fiyat_col is None:
-            return None, f"EPİAŞ sütunları tanınmadı: {list(df.columns)}"
-        out = pd.DataFrame()
-        if saat_col is not None:
-            out['ds'] = pd.to_datetime(df[tarih_col].astype(str) + ' ' + df[saat_col].astype(str) + ':00')
-        else:
-            out['ds'] = pd.to_datetime(df[tarih_col])
-        out['y'] = pd.to_numeric(df[fiyat_col], errors='coerce')
-        out = out.dropna().sort_values('ds').reset_index(drop=True)
-        return out, f"EPİAŞ canlı: {len(out)} saat, {out['ds'].min()} - {out['ds'].max()}"
-    except Exception as e:
-        return None, f"EPİAŞ canlı çekilemedi ({e}), Excel kullanılıyor."
+        bugun = datetime.datetime.now(TR).date()
+        baslangic = bugun - datetime.timedelta(days=gun_sayisi)
 
-@st.cache_data(ttl=1800)
+        # 1. PARCA: Gecmis + Bugun - her zaman aciklanmistir
+        df_gecmis = eptr.call("mcp", start_date=str(baslangic), end_date=str(bugun))
+        parcalar = []
+        p1 = _epias_parse(df_gecmis)
+        if p1 is not None:
+            parcalar.append(p1)
+
+        # 2. PARCA: Yarin - sadece 13:00'ten sonra dene, patlarsa umursama
+        yarin_aciklandi = False
+        if datetime.datetime.now(TR).hour >= 13:
+            try:
+                yarin = bugun + datetime.timedelta(days=1)
+                df_yarin = eptr.call("mcp", start_date=str(yarin), end_date=str(yarin))
+                p2 = _epias_parse(df_yarin)
+                if p2 is not None and len(p2) > 0:
+                    parcalar.append(p2)
+                    yarin_aciklandi = True
+            except Exception:
+                pass  # Henuz aciklanmamis, normal
+
+        if not parcalar:
+            return None, "EPİAŞ boş döndü, Excel yedek kullanılıyor."
+        out = pd.concat(parcalar).drop_duplicates('ds', keep='last').sort_values('ds').reset_index(drop=True)
+        durum = f"EPİAŞ canlı: {len(out)} saat, {out['ds'].min()} - {out['ds'].max()} | Yarın {'açıklandı' if yarin_aciklandi else 'henüz açıklanmadı (13:00 bekleniyor)'}"
+        return out, durum
+    except Exception as e:
+        return None, f"EPİAŞ canlı çekilemedi ({e}), Excel yedek kullanılıyor."
+
+@st.cache_data(ttl=900)
 def veri_yukle():
+    # Excel SADECE yedek - Cloud'da kalici degil, GitHub'a yazilmaz
     try:
         ptf_excel = pd.read_excel("ptf_ham.xlsx")
         ptf_excel['ds'] = pd.to_datetime(ptf_excel['Tarih'].astype(str) + ' ' + ptf_excel['Saat'].astype(str), errors='coerce')
@@ -88,9 +120,12 @@ def veri_yukle():
         ptf_excel = ptf_excel[['ds', 'y']].sort_values('ds').reset_index(drop=True)
     except Exception:
         ptf_excel = pd.DataFrame(columns=['ds', 'y'])
+
     epias_df, epias_mesaj = epias_canli_ptf(gun_sayisi=10)
     if epias_df is not None and len(epias_df) > 0:
         for _df in [ptf_excel, epias_df]:
+            if len(_df) == 0:
+                continue
             _df['ds'] = pd.to_datetime(_df['ds'], errors='coerce')
             try:
                 if _df['ds'].dt.tz is not None:
@@ -100,15 +135,18 @@ def veri_yukle():
             _df['y'] = pd.to_numeric(_df['y'], errors='coerce')
         ptf_excel = ptf_excel.dropna(subset=['ds'])
         epias_df = epias_df.dropna(subset=['ds'])
+        # EPİAŞ öncelikli: ayni saat varsa EPİAŞ kazanir
         birlesik = pd.concat([ptf_excel, epias_df]).drop_duplicates('ds', keep='last').sort_values('ds').reset_index(drop=True)
-        st.caption(f"📡 Veri kaynağı: EPİAŞ canlı (electricity-service / mcp) + Excel yedek. {epias_mesaj}")
-        try:
-            birlesik.to_excel("ptf_ham.xlsx", index=False)
-        except:
-            pass
+        # Guncellik kontrolu: Son veri bugunun 23:00'u ise guncel
+        son_veri = birlesik['ds'].max()
+        bugun_son = pd.Timestamp(datetime.datetime.now(TR).date()) + pd.Timedelta(hours=23)
+        guncel_mi = "✅ Güncel" if son_veri >= bugun_son - pd.Timedelta(hours=1) else f"⚠️ Son veri {son_veri}"
+        st.caption(f"📡 {epias_mesaj} | Son veri: {son_veri} | {guncel_mi}")
+        # NOT: Buraya bilerek to_excel YAZMIYORUZ - Streamlit Cloud dosya sistemi gecici,
+        # reboot'ta silinir ve GitHub'a geri yazmaz. Excel sadece yedek okunur.
         return birlesik
     else:
-        st.caption(f"📁 Veri kaynağı: ptf_ham.xlsx (Excel). {epias_mesaj}")
+        st.caption(f"📁 Veri kaynağı: ptf_ham.xlsx (Excel yedek). {epias_mesaj}")
         return ptf_excel
 
 ptf = veri_yukle()
@@ -301,28 +339,17 @@ def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik, tablo_goster=True, t
         tablo_df = birlesik.copy()
     else:
         tablo_df = birlesik[(birlesik['ds'] >= bugun_baslangic) & (birlesik['ds'] < bugun_baslangic + pd.Timedelta(days=3))].copy()
-
-    # Tüketim tablosu için günlük özet - saatlik değil, günlük ortalama
     if tablo_gunluk:
         gunluk = birlesik.copy()
         gunluk['gun'] = gunluk['ds'].dt.date
-        ozet = gunluk.groupby('gun').agg(
-            Gercek=('Gercek', 'mean'),
-            Klasik=('Klasik', 'mean'),
-            Prophet=('Prophet', 'mean'),
-            Akilli=('Akilli', 'mean')
-        ).reset_index()
+        ozet = gunluk.groupby('gun').agg(Gercek=('Gercek', 'mean'), Klasik=('Klasik', 'mean'), Prophet=('Prophet', 'mean'), Akilli=('Akilli', 'mean')).reset_index()
         for col in ['Klasik','Prophet','Akilli']:
             ozet[f'{col}_Dogruluk'] = ozet.apply(lambda r: dogruluk_hesapla(r[col], r['Gercek']), axis=1)
-        # Tabloda göstermek için ds sütununu gün başına çevir
         ozet['ds'] = pd.to_datetime(ozet['gun'])
         tablo_df = ozet
-        # Başlığı da günlük yap
         st.markdown("#### 📋 Günlük Özet Tablosu (Ortalama)")
     else:
         st.markdown("#### 📋 Saatlik Doğruluk Tablosu")
-
-
     for _, r in tablo_df.iterrows():
         gercek_hucre = tl(r['Gercek']) if pd.notna(r['Gercek']) else "-"
         satirlar += f"""
@@ -352,7 +379,6 @@ if ptf is not None:
     bas = ptf['ds'].max() - pd.Timedelta(hours=48)
     bit = pd.Timestamp(hedef_tarih) + pd.Timedelta(hours=23)
     birlesik_saatlik = uc_model_grafik(ptf, hava_df, bas, bit, f"{hedef_str} Icin Saatlik Fiyat - Son 48 Saat + Gelecek Tahmin - 3 Model")
-    # Son Aciklanan Gun tablosu KALDIRILDI
 
 st.markdown("---")
 if ptf is not None:
