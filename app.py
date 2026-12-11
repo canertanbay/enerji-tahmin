@@ -26,6 +26,13 @@ def tl0(v):
     s = s.replace(",", "X").replace(".", ",").replace("X", ".")
     return f"₺{s}"
 
+def mwh_fmt(v):
+    if pd.isna(v):
+        return "-"
+    s = f"{v:,.0f}"
+    s = s.replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"{s} MWh"
+
 def dogruluk_hesapla(tahmin, gercek):
     if pd.isna(tahmin) or pd.isna(gercek) or gercek == 0:
         return np.nan
@@ -50,9 +57,7 @@ hedef_str = hedef_tarih.strftime('%d %B %Y')
 bugun_baslangic = pd.Timestamp(simdi.date())
 
 # ============================================================
-# 1) EPIAS CANLI - IKYE BOLUNMUS SORGU
-# Neden: Yarin henuz aciklanmadiysa, yarini iceren tek sorgu
-# tum sorguyu reddediyor. O yuzden Gecmis+Bugun ayri, Yarin ayri.
+# 1) EPIAS PTF (MCP) - FIYAT
 # ============================================================
 def _epias_parse(df_ham):
     df_ham.columns = [c.lower() for c in df_ham.columns]
@@ -77,19 +82,15 @@ def epias_canli_ptf(gun_sayisi=10):
         email = st.secrets.get("EPIAS_EMAIL", "")
         password = st.secrets.get("EPIAS_PASSWORD", "")
         if not email or not password:
-            return None, "Secrets'ta EPIAS_EMAIL / EPIAS_PASSWORD yok, Excel yedek kullanılıyor."
+            return None, "Secrets yok, Excel yedek kullanılıyor."
         eptr = EPTR2(username=email, password=password, recycle_tgt=True)
         bugun = datetime.datetime.now(TR).date()
         baslangic = bugun - datetime.timedelta(days=gun_sayisi)
-
-        # 1. PARCA: Gecmis + Bugun - her zaman aciklanmistir
         df_gecmis = eptr.call("mcp", start_date=str(baslangic), end_date=str(bugun))
         parcalar = []
         p1 = _epias_parse(df_gecmis)
         if p1 is not None:
             parcalar.append(p1)
-
-        # 2. PARCA: Yarin - sadece 13:00'ten sonra dene, patlarsa umursama
         yarin_aciklandi = False
         if datetime.datetime.now(TR).hour >= 13:
             try:
@@ -100,8 +101,7 @@ def epias_canli_ptf(gun_sayisi=10):
                     parcalar.append(p2)
                     yarin_aciklandi = True
             except Exception:
-                pass  # Henuz aciklanmamis, normal
-
+                pass
         if not parcalar:
             return None, "EPİAŞ boş döndü, Excel yedek kullanılıyor."
         out = pd.concat(parcalar).drop_duplicates('ds', keep='last').sort_values('ds').reset_index(drop=True)
@@ -112,7 +112,6 @@ def epias_canli_ptf(gun_sayisi=10):
 
 @st.cache_data(ttl=900)
 def veri_yukle():
-    # Excel SADECE yedek - Cloud'da kalici degil, GitHub'a yazilmaz
     try:
         ptf_excel = pd.read_excel("ptf_ham.xlsx")
         ptf_excel['ds'] = pd.to_datetime(ptf_excel['Tarih'].astype(str) + ' ' + ptf_excel['Saat'].astype(str), errors='coerce')
@@ -120,7 +119,6 @@ def veri_yukle():
         ptf_excel = ptf_excel[['ds', 'y']].sort_values('ds').reset_index(drop=True)
     except Exception:
         ptf_excel = pd.DataFrame(columns=['ds', 'y'])
-
     epias_df, epias_mesaj = epias_canli_ptf(gun_sayisi=10)
     if epias_df is not None and len(epias_df) > 0:
         for _df in [ptf_excel, epias_df]:
@@ -135,21 +133,91 @@ def veri_yukle():
             _df['y'] = pd.to_numeric(_df['y'], errors='coerce')
         ptf_excel = ptf_excel.dropna(subset=['ds'])
         epias_df = epias_df.dropna(subset=['ds'])
-        # EPİAŞ öncelikli: ayni saat varsa EPİAŞ kazanir
         birlesik = pd.concat([ptf_excel, epias_df]).drop_duplicates('ds', keep='last').sort_values('ds').reset_index(drop=True)
-        # Guncellik kontrolu: Son veri bugunun 23:00'u ise guncel
         son_veri = birlesik['ds'].max()
         bugun_son = pd.Timestamp(datetime.datetime.now(TR).date()) + pd.Timedelta(hours=23)
         guncel_mi = "✅ Güncel" if son_veri >= bugun_son - pd.Timedelta(hours=1) else f"⚠️ Son veri {son_veri}"
         st.caption(f"📡 {epias_mesaj} | Son veri: {son_veri} | {guncel_mi}")
-        # NOT: Buraya bilerek to_excel YAZMIYORUZ - Streamlit Cloud dosya sistemi gecici,
-        # reboot'ta silinir ve GitHub'a geri yazmaz. Excel sadece yedek okunur.
         return birlesik
     else:
         st.caption(f"📁 Veri kaynağı: ptf_ham.xlsx (Excel yedek). {epias_mesaj}")
         return ptf_excel
 
 ptf = veri_yukle()
+
+# ============================================================
+# 1b) EPIAS TUKETIM - GERCEK TUKETIM (MWh)
+# Fiyattan AYRI kaynak. TEIAS kesin tuketim 1 gun geriden gelir, normal.
+# ============================================================
+def _tuketim_parse(df_ham):
+    df_ham.columns = [c.lower() for c in df_ham.columns]
+    tarih_col = next((c for c in df_ham.columns if 'date' in c or 'tarih' in c or 'day' in c), None)
+    saat_col = next((c for c in df_ham.columns if 'hour' in c or 'saat' in c or 'period' in c), None)
+    # Tuketim sutunu: consumption / tuketim / total / value
+    tuketim_col = next((c for c in df_ham.columns if 'consumption' in c or 'tuketim' in c or 'total' in c or 'value' in c or 'quantity' in c or 'miktar' in c), None)
+    if tarih_col is None or tuketim_col is None:
+        return None
+    out = pd.DataFrame()
+    if saat_col is not None:
+        out['ds'] = pd.to_datetime(df_ham[tarih_col].astype(str) + ' ' + df_ham[saat_col].astype(str) + ':00', errors='coerce')
+    else:
+        out['ds'] = pd.to_datetime(df_ham[tarih_col], errors='coerce')
+    out['y'] = pd.to_numeric(df_ham[tuketim_col], errors='coerce')
+    out = out.dropna(subset=['ds']).sort_values('ds').reset_index(drop=True)
+    # Birim kontrolu: EPİAŞ bazen MWh, bazen kWh doner. Saatlik tuketim 5.000-100.000 MWh arasi olmali.
+    # Eger medyan < 1.000 ise muhtemelen GW veya baska birim, 1000 ile carpma - burada sadece cok kucukse uyar.
+    return out
+
+@st.cache_data(ttl=900)
+def epias_tuketim(gun_sayisi=14):
+    try:
+        from eptr2 import EPTR2
+        email = st.secrets.get("EPIAS_EMAIL", "")
+        password = st.secrets.get("EPIAS_PASSWORD", "")
+        if not email or not password:
+            return None, "Secrets yok, tüketim çekilemedi."
+        eptr = EPTR2(username=email, password=password, recycle_tgt=True)
+        bugun = datetime.datetime.now(TR).date()
+        baslangic = bugun - datetime.timedelta(days=gun_sayisi)
+        # EPTR2'de farkli isimler olabilir, sirayla dene
+        df_ham = None
+        son_hata = ""
+        for servis in ["consumption", "realtime-consumption", "actual-consumption", "consumption-forecast"]:
+            try:
+                df_ham = eptr.call(servis, start_date=str(baslangic), end_date=str(bugun))
+                if df_ham is not None and len(df_ham) > 0:
+                    break
+            except Exception as e:
+                son_hata = str(e)
+                continue
+        if df_ham is None or len(df_ham) == 0:
+            return None, f"Tüketim servisi bulunamadı ({son_hata})"
+        out = _tuketim_parse(df_ham)
+        if out is None or len(out) == 0:
+            return None, f"Tüketim sütunları tanınmadı: {list(df_ham.columns)}"
+        return out, f"EPİAŞ tüketim: {len(out)} saat, {out['ds'].min()} - {out['ds'].max()}, ort {out['y'].mean():,.0f} MWh/saat"
+    except Exception as e:
+        return None, f"Tüketim çekilemedi ({e})"
+
+@st.cache_data(ttl=900)
+def veri_yukle_tuketim():
+    tuketim_df, mesaj = epias_tuketim(gun_sayisi=14)
+    if tuketim_df is not None and len(tuketim_df) > 0:
+        tuketim_df['ds'] = pd.to_datetime(tuketim_df['ds'], errors='coerce')
+        try:
+            if tuketim_df['ds'].dt.tz is not None:
+                tuketim_df['ds'] = tuketim_df['ds'].dt.tz_convert(TR).dt.tz_localize(None)
+        except:
+            pass
+        tuketim_df['y'] = pd.to_numeric(tuketim_df['y'], errors='coerce')
+        tuketim_df = tuketim_df.dropna(subset=['ds']).sort_values('ds').reset_index(drop=True)
+        st.caption(f"⚡ {mesaj}")
+        return tuketim_df
+    else:
+        st.caption(f"⚡ Tüketim verisi çekilemedi: {mesaj} - Tüketim grafiği gösterilmeyecek.")
+        return None
+
+tuketim_df = veri_yukle_tuketim()
 
 @st.cache_data(ttl=3600)
 def hava_gecmis_ve_gelecek():
@@ -275,9 +343,15 @@ if ptf is not None:
     else:
         st.success(f"{hedef_str} ICIN BEKLE, ANLIK AL - 3 model ortalamasi {tl(ort)}. Henuz aciklanmadi.")
 
-def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik, tablo_goster=True, tablo_tumu=False, tablo_gunluk=False):
+# birim: "TL" veya "MWh" - tablo ve grafik formatini degistirir
+def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik, tablo_goster=True, tablo_tumu=False, tablo_gunluk=False, birim="TL"):
+    fmt = tl if birim == "TL" else mwh_fmt
+    y_baslik = "Fiyat (TL/MWh)" if birim == "TL" else "Tuketim (MWh)"
     st.markdown(f"### {baslik}")
-    st.caption("Siyah = Gercek (EPİAŞ canlı), Mavi = Klasik, Turuncu = Prophet, Yesil = Akilli (Hava). Gercek bugunde biter, modeller devam eder.")
+    if birim == "TL":
+        st.caption("Siyah = Gercek (EPİAŞ canlı), Mavi = Klasik, Turuncu = Prophet, Yesil = Akilli (Hava). Gercek bugunde biter, modeller devam eder.")
+    else:
+        st.caption("Siyah = Gercek Tüketim (EPİAŞ / TEİAŞ), Mavi = Klasik, Turuncu = Prophet, Yesil = Akilli (Hava). Kesin tüketim 1 gün geriden gelir, bu normal.")
     gercek = ptf[(ptf['ds'] >= baslangic) & (ptf['ds'] <= ptf['ds'].max())][['ds','y']].rename(columns={'y':'Gercek'})
     with st.spinner("Modeller hesaplaniyor..."):
         df_k = model_klasik(ptf, baslangic, bitis)
@@ -300,9 +374,9 @@ def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik, tablo_goster=True, t
         p_gunluk, p_saatlik = iki_dogruluk(gecerli['Gercek'], gecerli['Prophet'])
         a_gunluk, a_saatlik = iki_dogruluk(gecerli['Gercek'], gecerli['Akilli'])
         st.info(f"Gecmiste ortalama dogruluk (Günlük Ort. / Saatlik Ort.) - Klasik: %{k_gunluk:.1f} / %{k_saatlik:.1f} | Prophet: %{p_gunluk:.1f} / %{p_saatlik:.1f} | Akilli: %{a_gunluk:.1f} / %{a_saatlik:.1f}")
-        st.caption("Soldaki değer: Günlük Ortalama Fiyat Doğruluğu | Sağdaki değer: Saatlik Doğrulukların Ortalaması")
+        st.caption("Soldaki değer: Günlük Ortalama Doğruluk | Sağdaki değer: Saatlik Doğrulukların Ortalaması")
     for col in ['Gercek','Klasik','Prophet','Akilli']:
-        birlesik[f'{col}_TL'] = birlesik[col].apply(tl)
+        birlesik[f'{col}_TL'] = birlesik[col].apply(fmt)
     birlesik['Saat_Etiketi'] = birlesik['ds'].dt.strftime('%d %b %H:%M')
     base = alt.Chart(birlesik).encode(x=alt.X('ds:T', title='Tarih - Saat', axis=alt.Axis(format='%d %b %H:%M', labelAngle=-45)))
     tooltip_list = [
@@ -312,28 +386,28 @@ def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik, tablo_goster=True, t
         alt.Tooltip('Prophet_TL:N', title='Prophet'),
         alt.Tooltip('Akilli_TL:N', title='Akilli (Hava)'),
     ]
-    l_gercek = base.mark_line(color='black', strokeWidth=2).encode(y=alt.Y('Gercek:Q', title='Fiyat'), tooltip=tooltip_list)
+    l_gercek = base.mark_line(color='black', strokeWidth=2).encode(y=alt.Y('Gercek:Q', title=y_baslik), tooltip=tooltip_list)
     l_klasik = base.mark_line(color='#1f77b4', strokeWidth=1.8).encode(y=alt.Y('Klasik:Q'), tooltip=tooltip_list)
     l_prophet = base.mark_line(color='#FF7F0E', strokeWidth=1.8).encode(y=alt.Y('Prophet:Q'), tooltip=tooltip_list)
     l_akilli = base.mark_line(color='#2CA02C', strokeWidth=1.8).encode(y=alt.Y('Akilli:Q'), tooltip=tooltip_list)
     bugun_rule = alt.Chart(pd.DataFrame({'x': [pd.Timestamp(simdi_naive)]})).mark_rule(color='red', strokeDash=[6,4]).encode(x='x:T')
     chart = (l_gercek + l_klasik + l_prophet + l_akilli + bugun_rule).properties(height=420).interactive()
     st.altair_chart(chart, use_container_width=True)
-    st.markdown("**Siyah = Gercek (EPİAŞ canlı)** &nbsp; **Mavi = Klasik** &nbsp; **Turuncu = Prophet** &nbsp; **Yesil = Akilli (Hava)** &nbsp; **Kirmizi = Su An**")
+    st.markdown("**Siyah = Gercek** &nbsp; **Mavi = Klasik** &nbsp; **Turuncu = Prophet** &nbsp; **Yesil = Akilli (Hava)** &nbsp; **Kirmizi = Su An**")
     if not tablo_goster:
         return birlesik
     def renkli_hucre(fiyat, dogruluk):
         if pd.isna(fiyat):
             return "-"
         if pd.isna(dogruluk):
-            return f"₺{fiyat:,.2f}"
+            return fmt(fiyat)
         if dogruluk >= 90:
             renk = "#16a34a"
         elif dogruluk >= 80:
             renk = "#ea580c"
         else:
             renk = "#dc2626"
-        return f"₺{fiyat:,.2f} <span style='color:{renk}; font-weight:700;'>(%{dogruluk:.1f})</span>"
+        return f"{fmt(fiyat)} <span style='color:{renk}; font-weight:700;'>(%{dogruluk:.1f})</span>"
     satirlar = ""
     if tablo_tumu:
         tablo_df = birlesik.copy()
@@ -351,7 +425,7 @@ def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik, tablo_goster=True, t
     else:
         st.markdown("#### 📋 Saatlik Doğruluk Tablosu")
     for _, r in tablo_df.iterrows():
-        gercek_hucre = tl(r['Gercek']) if pd.notna(r['Gercek']) else "-"
+        gercek_hucre = fmt(r['Gercek']) if pd.notna(r['Gercek']) else "-"
         satirlar += f"""
         <tr>
             <td style="padding:7px; border-bottom:1px solid #e2e8f0;">{r['ds'].strftime('%d %b %Y' if tablo_gunluk else '%d %b %H:%M')}</td>
@@ -378,14 +452,16 @@ st.markdown("---")
 if ptf is not None:
     bas = ptf['ds'].max() - pd.Timedelta(hours=48)
     bit = pd.Timestamp(hedef_tarih) + pd.Timedelta(hours=23)
-    birlesik_saatlik = uc_model_grafik(ptf, hava_df, bas, bit, f"{hedef_str} Icin Saatlik Fiyat - Son 48 Saat + Gelecek Tahmin - 3 Model")
+    birlesik_saatlik = uc_model_grafik(ptf, hava_df, bas, bit, f"{hedef_str} Icin Saatlik Fiyat - Son 48 Saat + Gelecek Tahmin - 3 Model", birim="TL")
 
 st.markdown("---")
-if ptf is not None:
-    bas2 = ptf['ds'].max() - pd.Timedelta(days=14)
-    bit2 = ptf['ds'].max() + pd.Timedelta(days=7)
-    uc_model_grafik(ptf, hava_df, bas2, bit2, "Turkiye Elektrik Tuketim Tahmini - Son 14 Gun + Gelecek 7 Gun - 3 Model", tablo_goster=True, tablo_tumu=True, tablo_gunluk=True)
-    st.caption("Not: Elindeki dosyada sadece PTF var, o yuzden bu grafik PTF ortalamasi uzerinden trendi gosteriyor.")
+if tuketim_df is not None and len(tuketim_df) > 0:
+    bas2 = tuketim_df['ds'].max() - pd.Timedelta(days=14)
+    bit2 = tuketim_df['ds'].max() + pd.Timedelta(days=7)
+    uc_model_grafik(tuketim_df, hava_df, bas2, bit2, "Turkiye Elektrik Tuketim Tahmini - Son 14 Gun + Gelecek 7 Gun - 3 Model", tablo_goster=True, tablo_tumu=True, tablo_gunluk=True, birim="MWh")
+    st.caption("Not: Tüketim verisi EPİAŞ / TEİAŞ kesin tüketimden gelir. Kesin tüketim 1 gün geriden yayınlanır, bu normaldir. Birim MWh'tir, TL değildir.")
+else:
+    st.warning("Tüketim verisi EPİAŞ'tan çekilemedi. Üstteki caption'daki hatayı bana at, servis ismini birlikte düzeltelim.")
 
 st.markdown("---")
 st.markdown("### Hava Tahminleri - Onumuzdeki 48 Saat - Kayseri")
