@@ -179,23 +179,37 @@ def epias_tuketim(gun_sayisi=14):
         eptr = EPTR2(username=email, password=password, recycle_tgt=True)
         bugun = datetime.datetime.now(TR).date()
         baslangic = bugun - datetime.timedelta(days=gun_sayisi)
-        # EPTR2'de farkli isimler olabilir, sirayla dene
-        df_ham = None
-        son_hata = ""
-        for servis in ["consumption", "realtime-consumption", "actual-consumption", "consumption-forecast"]:
-            try:
-                df_ham = eptr.call(servis, start_date=str(baslangic), end_date=str(bugun))
-                if df_ham is not None and len(df_ham) > 0:
-                    break
-            except Exception as e:
-                son_hata = str(e)
-                continue
-        if df_ham is None or len(df_ham) == 0:
-            return None, f"Tüketim servisi bulunamadı ({son_hata})"
-        out = _tuketim_parse(df_ham)
-        if out is None or len(out) == 0:
-            return None, f"Tüketim sütunları tanınmadı: {list(df_ham.columns)}"
-        return out, f"EPİAŞ tüketim: {len(out)} saat, {out['ds'].min()} - {out['ds'].max()}, ort {out['y'].mean():,.0f} MWh/saat"
+
+        # 1. DENEME: Dogru servis - rt-cons (Real-time consumption)
+        try:
+            df_ham = eptr.call("rt-cons", start_date=str(baslangic), end_date=str(bugun))
+            out = _tuketim_parse(df_ham)
+            if out is not None and len(out) > 0:
+                return out, f"EPİAŞ tüketim (rt-cons): {len(out)} saat, {out['ds'].min()} - {out['ds'].max()}, ort {out['y'].mean():,.0f} MWh/saat"
+        except Exception as e:
+            son_hata_rt = str(e)
+        else:
+            son_hata_rt = "bos dondu"
+
+        # 2. DENEME: Hazir birlesik fonksiyon - load plan + UECM + rt-cons
+        try:
+            from eptr2.composite import get_hourly_consumption_and_forecast_data
+            df2 = get_hourly_consumption_and_forecast_data(eptr, start_date=str(baslangic), end_date=str(bugun))
+            # Bu fonksiyonda kolon: consumption / rt_cons / uecm
+            df2.columns = [c.lower() for c in df2.columns]
+            col = next((c for c in df2.columns if c in ['consumption','rt_cons','rt-cons','uecm']), None)
+            tarih_col = next((c for c in df2.columns if 'dt' in c or 'date' in c), None)
+            if col is not None and tarih_col is not None:
+                out2 = pd.DataFrame({
+                    'ds': pd.to_datetime(df2[tarih_col]),
+                    'y': pd.to_numeric(df2[col], errors='coerce')
+                }).dropna()
+                if len(out2) > 0:
+                    return out2, f"EPİAŞ tüketim (composite): {len(out2)} saat, ort {out2['y'].mean():,.0f} MWh/saat"
+        except Exception as e:
+            return None, f"Tüketim çekilemedi - rt-cons hatasi: {son_hata_rt} | composite hatasi: {e}"
+
+        return None, f"Tüketim çekilemedi - rt-cons: {son_hata_rt}"
     except Exception as e:
         return None, f"Tüketim çekilemedi ({e})"
 
