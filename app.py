@@ -650,7 +650,7 @@ for tip in ["HES", "GAZ", "KOMUR", "RES", "GES"]:
     t2 = df_t2_arz[df_t2_arz["tip"] == tip]["toplam_guc_mw"].sum()
     top = t1 + t2
     kap = (t1 / top * 100) if top > 0 else 0
-    kaynak_ozet.append({"Kaynak": tip, "Tier 1 (MW)": f"{t1:,.0f}".replace(",", ".") + " MW", "Tier 2 Toplu (MW)": f"{t2:,.0f}".replace(",", ".") + " MW", "Toplam (MW)": f"{top:,.0f}".replace(",", ".") + " MW", "Tier 1 Kapsama %": round(kap, 1)})
+    kaynak_ozet.append({"Kaynak": tip, "Tier 1 (MW)": f"{t1:,.0f}", "Tier 2 Toplu (MW)": f"{t2:,.0f}", "Toplam (MW)": f"{top:,.0f}", "Tier 1 Kapsama %": f"%{kap:.1f}"})
 st.markdown("#### Kaynak Bazinda Kapsama")
 st.dataframe(pd.DataFrame(kaynak_ozet), use_container_width=True, hide_index=True)
 st.caption("Ornek: GES tarafinda Tier 1'de 2.350 MW var, Tier 2'de 8.900 MW var. En buyuk 10 GES alinirsa gunes uretiminin buyuk kismi kacirilir.")
