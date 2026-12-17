@@ -661,6 +661,19 @@ def pms_cek(gun=2):
     except Exception as e:
         return {}, f"PMS cekilemedi: {e}"
 
+
+# --- Teshis: PMS gercekten baglandi mi? ---
+with st.expander("PMS Teshis - Ham Mesajlari Goster"):
+    st.write(f"PMS mesaji: {pms_mesaj}")
+    st.write(f"Eslestirilen santral sayisi: {len(pms_harita)}")
+    if isinstance(pms_df, pd.DataFrame) and len(pms_df) > 0:
+        st.write("Son 10 ham mesaj:")
+        st.dataframe(pms_df.tail(10), use_container_width=True, hide_index=True)
+        st.write("Eslestirilen harita:")
+        st.json({k: {"durum": v[0], "kayip": v[1], "ozet": v[2]} for k, v in list(pms_harita.items())[:20]})
+    else:
+        st.write("PMS'den DataFrame gelmedi veya bos. Yani baglanti kurulamamis olabilir.")
+
 pms_df, pms_mesaj = pms_cek()
 st.caption(f"Veri kaynagi: EPIAS Piyasa Mesaj Sistemi | {pms_mesaj}")
 
