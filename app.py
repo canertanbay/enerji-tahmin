@@ -571,6 +571,19 @@ ek_santraller = [
     {"ad": "Aydin JES Kumul", "il": "Aydin", "tip": "JEO", "bolge": "Ege", "guc_mw": 350},
     {"ad": "Istanbul Biyokutle", "il": "Istanbul", "tip": "BIYO", "bolge": "Marmara", "guc_mw": 180},
     {"ad": "Ankara Biyokutle", "il": "Ankara", "tip": "BIYO", "bolge": "Ic Anadolu", "guc_mw": 120},
+        # --- FAZ 2b - Kapsamayi %75 uzerine cikar ---
+    {"ad": "Burdur GES Kumul", "il": "Burdur", "tip": "GES", "bolge": "Akdeniz", "guc_mw": 480},
+    {"ad": "Isparta GES Kumul", "il": "Isparta", "tip": "GES", "bolge": "Akdeniz", "guc_mw": 420},
+    {"ad": "Nevsehir GES Kumul", "il": "Nevsehir", "tip": "GES", "bolge": "Ic Anadolu", "guc_mw": 360},
+    {"ad": "Aksaray GES Kumul", "il": "Aksaray", "tip": "GES", "bolge": "Ic Anadolu", "guc_mw": 340},
+    {"ad": "Nigde GES Kumul", "il": "Nigde", "tip": "GES", "bolge": "Ic Anadolu", "guc_mw": 300},
+    {"ad": "Kutahya GES Kumul", "il": "Kutahya", "tip": "GES", "bolge": "Ege", "guc_mw": 280},
+    {"ad": "Usak RES Kumul", "il": "Usak", "tip": "RES", "bolge": "Ege", "guc_mw": 320},
+    {"ad": "Aydin RES Kumul", "il": "Aydin", "tip": "RES", "bolge": "Ege", "guc_mw": 410},
+    {"ad": "Mugla RES Kumul", "il": "Mugla", "tip": "RES", "bolge": "Ege", "guc_mw": 290},
+    {"ad": "Tekirdag RES Kumul", "il": "Tekirdag", "tip": "RES", "bolge": "Marmara", "guc_mw": 360},
+    {"ad": "Edirne RES Kumul", "il": "Edirne", "tip": "RES", "bolge": "Marmara", "guc_mw": 280},
+    {"ad": "Sivas RES Kumul", "il": "Sivas", "tip": "RES", "bolge": "Ic Anadolu", "guc_mw": 310},
 ]
 TIER2_TOPLU = [
     {"tip": "RES", "bolge": "Ege", "adet": 142, "toplam_guc_mw": 1850, "arizali_mw": 45},
