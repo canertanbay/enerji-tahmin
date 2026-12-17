@@ -632,12 +632,147 @@ st.caption("Ornek: GES tarafinda Tier 1'de 2.350 MW var, Tier 2'de 8.900 MW var.
 # Tier 1 tablosu
 st.markdown("#### Tier 1 - Buyuk Santraller (Tek Tek Takip)")
 st.caption("Durum sutunu su an ornek veridir. Faz 1b'de Piyasa Mesaj Sistemi'ne baglanip gercek ariza / bakim bilgisi cekilecektir.")
+
+
+
+
+
+# ============================================================
+# FAZ 1b - PIYASA MESAJ SISTEMI (PMS) - Gercek Ariza / Bakim
+# ============================================================
+@st.cache_data(ttl=600)
+def pms_cek(gun=2):
+    """EPİAŞ Piyasa Mesaj Sistemi'nden son X günün mesajlarını çeker.
+    Döner: {santral_adi_lower: (durum, kayip_mw, mesaj_ozeti)}"""
+    try:
+        from eptr2 import EPTR2
+        email = st.secrets.get("EPIAS_EMAIL", "")
+        password = st.secrets.get("EPIAS_PASSWORD", "")
+        if not email or not password:
+            return {}, "Secrets bulunamadi, PMS cekilemedi"
+        eptr = EPTR2(username=email, password=password, recycle_tgt=True)
+        bugun = datetime.datetime.now(TR).date()
+        bas = bugun - datetime.timedelta(days=gun)
+        # eptr2'de PMS endpoint'i "pms" olarak geçer
+        df = eptr.call("pms", start_date=str(bas), end_date=str(bugun))
+        if df is None or len(df) == 0:
+            return {}, "PMS'de son 48 saatte mesaj yok"
+        return df, f"PMS: {len(df)} mesaj cekildi"
+    except Exception as e:
+        return {}, f"PMS cekilemedi: {e}"
+
+pms_df, pms_mesaj = pms_cek()
+st.caption(f"Veri kaynagi: EPIAS Piyasa Mesaj Sistemi | {pms_mesaj}")
+
+# PMS mesajlarini santral bazinda ozetle
+# PMS kolonlari EPİAŞ'ta farkli olabilir, o yuzden esnek okuyoruz
+pms_harita = {}  # ad_lower -> (durum_kodu, kayip_mw, ozet)
+if isinstance(pms_df, pd.DataFrame) and len(pms_df) > 0:
+    # Kolon isimlerini kucult, hangisi var bak
+    cols_lower = {c.lower(): c for c in pms_df.columns}
+    # Santral adi kolonu: powerplantname / santral / plant gibi olabilir
+    ad_col = None
+    for aday in ["powerplantname", "santral", "plantname", "powerplant", "santraladi"]:
+        if aday in cols_lower:
+            ad_col = cols_lower[aday]
+            break
+    # Mesaj tipi kolonu
+    tip_col = None
+    for aday in ["messagetype", "mesajtipi", "type", "tip"]:
+        if aday in cols_lower:
+            tip_col = cols_lower[aday]
+            break
+    # Mesaj metni kolonu
+    metin_col = None
+    for aday in ["message", "mesaj", "description", "aciklama", "content"]:
+        if aday in cols_lower:
+            metin_col = cols_lower[aday]
+            break
+    # Kayip guc kolonu
+    kayip_col = None
+    for aday in ["unavailablecapacity", "kayipguc", "capacity", "guc", "mw", "unavailable"]:
+        if aday in cols_lower:
+            kayip_col = cols_lower[aday]
+            break
+
+    if ad_col is not None:
+        for _, r in pms_df.iterrows():
+            try:
+                ad_raw = str(r[ad_col]).strip()
+                if not ad_raw or ad_raw.lower() in ["nan", "none", ""]:
+                    continue
+                metin = ""
+                if metin_col is not None:
+                    metin = str(r[metin_col])
+                tip = ""
+                if tip_col is not None:
+                    tip = str(r[tip_col])
+                birlesik = (tip + " " + metin).lower()
+                # Durum belirle
+                if "ariza" in birlesik or "arıza" in birlesik or "failure" in birlesik or "outage" in birlesik:
+                    durum = "ARIZA"
+                elif "bakim" in birlesik or "bakım" in birlesik or "maintenance" in birlesik:
+                    durum = "PLANLI BAKIM"
+                elif "kisit" in birlesik or "kısıt" in birlesik or "limit" in birlesik:
+                    durum = "KISIT"
+                else:
+                    continue
+                kayip = 0
+                if kayip_col is not None:
+                    try:
+                        kayip = float(r[kayip_col])
+                    except:
+                        kayip = 0
+                # Ayni santralde birden fazla mesaj varsa en kotusunu tut
+                key = ad_raw.lower()
+                # Oncelik: ARIZA > PLANLI BAKIM > KISIT
+                oncelik = {"ARIZA": 3, "PLANLI BAKIM": 2, "KISIT": 1}
+                if key not in pms_harita or oncelik[durum] >= oncelik[pms_harita[key][0]]:
+                    pms_harita[key] = (durum, kayip, metin[:120])
+            except:
+                continue
+
+# Tier 1 listesindeki ad ile PMS'deki ad tam ayni olmayabilir
+# O yuzden icerme ile eslestiriyoruz: "Hamitabat" hem listede hem PMS'de gecer
+def pms_bul(santral_adi):
+    ad_low = santral_adi.lower()
+    # 1) Tam eslesme
+    if ad_low in pms_harita:
+        return pms_harita[ad_low]
+    # 2) Icerme: listemizdeki ana kelime PMS adinda geciyor mu
+    # Ornegin "Afsin-Elbistan A+B" icin "afsin" veya "elbistan" yeterli
+    ana = ad_low.split("(")[0].strip().split(" ")[0]
+    if len(ana) >= 4:
+        for k, v in pms_harita.items():
+            if ana in k or k in ad_low:
+                return v
+    return None
+
 def durum_rozeti(ad):
-    if ad == "Afsin-Elbistan A+B":
-        return '<span class="enertiks-badge badge-bakim">PLANLI BAKIM</span>'
-    if ad == "Soma Termik":
-        return '<span class="enertiks-badge badge-ariza">ARIZA - 120 MW KAYIP</span>'
-    return '<span class="enertiks-badge badge-normal">NORMAL</span>'
+    bulunan = pms_bul(ad)
+    if bulunan is None:
+        return '<span class="enertiks-badge badge-normal">NORMAL</span>'
+    durum, kayip, ozet = bulunan
+    if durum == "ARIZA":
+        yazi = f"ARIZA - {kayip:,.0f} MW KAYIP" if kayip > 0 else "ARIZA"
+        return f'<span class="enertiks-badge badge-ariza">{yazi}</span>'
+    if durum == "PLANLI BAKIM":
+        yazi = f"PLANLI BAKIM - {kayip:,.0f} MW" if kayip > 0 else "PLANLI BAKIM"
+        return f'<span class="enertiks-badge badge-bakim">{yazi}</span>'
+    return f'<span class="enertiks-badge badge-bakim">KISIT - {kayip:,.0f} MW</span>'
+
+# PMS'deki toplam kaybi hesapla - Tier 2 ile birlikte gosterelim diye
+pms_toplam_kayip = 0
+for _, (durum, kayip, _) in pms_harita.items():
+    if kayip and kayip > 0:
+        pms_toplam_kayip += kayip
+
+
+
+
+
+
+
 kf_map = {"HES": 0.45, "GAZ": 0.55, "KOMUR": 0.70, "RES": 0.30, "GES": 0.15}
 df_t1_arz["Tahmini Uretim (MW)"] = df_t1_arz.apply(lambda r: r["guc_mw"] * kf_map.get(r["tip"], 0.4), axis=1)
 df_t1_arz["Kapasite Kullanim %"] = (df_t1_arz["Tahmini Uretim (MW)"] / df_t1_arz["guc_mw"] * 100).round(1)
@@ -659,7 +794,7 @@ satirlar2 = ""
 for _, r in df_t2_arz.iterrows():
     satirlar2 += f"<tr><td>{r['tip']}</td><td>{r['bolge']}</td><td>{r['adet']}</td><td>{r['toplam_guc_mw']:,.0f}</td><td>{r['arizali_mw']:,.0f}</td><td>{r['Kalan Guc (MW)']:,.0f}</td><td>%{r['Ariza %']:.2f}</td></tr>"
 st.markdown(f"""<table><thead><tr><th>Kaynak</th><th>Bolge</th><th>Santral Adedi</th><th>Toplam Guc (MW)</th><th>Arizali (MW)</th><th>Kalan Guc (MW)</th><th>Ariza %</th></tr></thead><tbody>{satirlar2}</tbody></table>""", unsafe_allow_html=True)
-toplam_ariza = df_t2_arz["arizali_mw"].sum() + 120
+toplam_ariza = df_t2_arz["arizali_mw"].sum() + pms_toplam_kayip
 st.markdown(f'<div class="enertiks-kutu kutu-bilgi">Toplam arizali / bakimdaki guc (Tier 1 + Tier 2): {toplam_ariza:,.0f} MW. 1.000 MW uzeri kayip, fiyatin marjinalini etkiler.</div>', unsafe_allow_html=True)
 
 # Emtia
