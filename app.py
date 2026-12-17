@@ -584,6 +584,21 @@ ek_santraller = [
     {"ad": "Tekirdag RES Kumul", "il": "Tekirdag", "tip": "RES", "bolge": "Marmara", "guc_mw": 360},
     {"ad": "Edirne RES Kumul", "il": "Edirne", "tip": "RES", "bolge": "Marmara", "guc_mw": 280},
     {"ad": "Sivas RES Kumul", "il": "Sivas", "tip": "RES", "bolge": "Ic Anadolu", "guc_mw": 310},
+        # --- FAZ 2c - Kapsamayi %75 uzerine cikar ---
+    {"ad": "Antalya GES Kumul", "il": "Antalya", "tip": "GES", "bolge": "Akdeniz", "guc_mw": 620},
+    {"ad": "Mersin GES Kumul", "il": "Mersin", "tip": "GES", "bolge": "Akdeniz", "guc_mw": 580},
+    {"ad": "Adana GES Kumul", "il": "Adana", "tip": "GES", "bolge": "Akdeniz", "guc_mw": 540},
+    {"ad": "Diyarbakir GES Kumul", "il": "Diyarbakir", "tip": "GES", "bolge": "Guneydogu", "guc_mw": 520},
+    {"ad": "Mardin GES Kumul", "il": "Mardin", "tip": "GES", "bolge": "Guneydogu", "guc_mw": 380},
+    {"ad": "Osmaniye GES Kumul", "il": "Osmaniye", "tip": "GES", "bolge": "Akdeniz", "guc_mw": 310},
+    {"ad": "Kahramanmaras GES Kumul", "il": "Kahramanmaras", "tip": "GES", "bolge": "Akdeniz", "guc_mw": 360},
+    {"ad": "Yozgat GES Kumul", "il": "Yozgat", "tip": "GES", "bolge": "Ic Anadolu", "guc_mw": 290},
+    {"ad": "Canakkale RES Ek", "il": "Canakkale", "tip": "RES", "bolge": "Marmara", "guc_mw": 520},
+    {"ad": "Izmir RES Ek", "il": "Izmir", "tip": "RES", "bolge": "Ege", "guc_mw": 480},
+    {"ad": "Balikesir RES Ek", "il": "Balikesir", "tip": "RES", "bolge": "Marmara", "guc_mw": 460},
+    {"ad": "Hatay RES Ek", "il": "Hatay", "tip": "RES", "bolge": "Akdeniz", "guc_mw": 340},
+    {"ad": "Elazig RES Kumul", "il": "Elazig", "tip": "RES", "bolge": "Dogu", "guc_mw": 260},
+    {"ad": "Erzurum RES Kumul", "il": "Erzurum", "tip": "RES", "bolge": "Dogu", "guc_mw": 240},
 ]
 TIER2_TOPLU = [
     {"tip": "RES", "bolge": "Ege", "adet": 142, "toplam_guc_mw": 1850, "arizali_mw": 45},
