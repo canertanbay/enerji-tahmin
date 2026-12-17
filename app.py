@@ -8,6 +8,14 @@ import json
 import altair as alt
 import os
 
+
+def tr_mw(x):
+    try:
+        return f"{float(x):,.0f}".replace(",", ".") + " MW"
+    except:
+        return "-"
+
+
 from zoneinfo import ZoneInfo
 TR = ZoneInfo("Europe/Istanbul")
 
@@ -623,9 +631,9 @@ tier2_guc = df_t2_arz["toplam_guc_mw"].sum()
 toplam_kurulu = tier1_guc + tier2_guc
 kapsama = tier1_guc / toplam_kurulu * 100 if toplam_kurulu > 0 else 0
 c1, c2, c3, c4 = st.columns(4)
-c1.metric("Tier 1 Kurulu Guc", f"{tier1_guc:,.0f} MW")
-c2.metric("Tier 2 Kurulu Guc", f"{tier2_guc:,.0f} MW")
-c3.metric("Toplam (Bu Sayfada)", f"{toplam_kurulu:,.0f} MW")
+c1.metric("Tier 1 Kurulu Güc", f"{tier1_guc:,.0f}".replace(",", ".") + " MW")
+c2.metric("Tier 2 Kurulu Güc", f"{tier2_guc:,.0f}".replace(",", ".") + " MW")
+c3.metric("Toplam (Bu Sayfada)", f"{toplam_kurulu:,.0f}".replace(",", ".") + " MW")
 c4.metric("Tier 1 Kapsama", f"%{kapsama:.1f}")
 
 if kapsama < 70:
@@ -644,6 +652,12 @@ for tip in ["HES", "GAZ", "KOMUR", "RES", "GES"]:
     kap = (t1 / top * 100) if top > 0 else 0
     kaynak_ozet.append({"Kaynak": tip, "Tier 1 (MW)": f"{t1:,.0f}", "Tier 2 Toplu (MW)": f"{t2:,.0f}", "Toplam (MW)": f"{top:,.0f}", "Tier 1 Kapsama %": round(kap, 1)})
 st.markdown("#### Kaynak Bazinda Kapsama")
+
+for c in ["Tier 1 (MW)", "Tier 2 Toplu (MW)", "Toplam (MW)"]:
+    if c in df_kapsama.columns:
+        df_kapsama[c] = df_kapsama[c].apply(tr_mw)
+
+
 st.dataframe(pd.DataFrame(kaynak_ozet), use_container_width=True, hide_index=True)
 st.caption("Ornek: GES tarafinda Tier 1'de 2.350 MW var, Tier 2'de 8.900 MW var. En buyuk 10 GES alinirsa gunes uretiminin buyuk kismi kacirilir.")
 
@@ -871,12 +885,27 @@ df_t1_arz["etkin_mw"] = df_t1_arz.apply(etkin_hesapla, axis=1)
 tip_etkin = df_t1_arz.groupby("tip")["etkin_mw"].sum().to_dict()
 
 # 3. Dagit: o tipin gercek uretimini, santraller arasinda etkin guce gore paylastir
+# Turkiye toplam kurulu guc - TEIAS yaklasik, olcekleme icin
+TURKIYE_KURULU = {
+    "HES": 32500, "GAZ": 25500, "KOMUR": 21500,
+    "RES": 13500, "GES": 21000, "JEO": 1700,
+    "BIYO": 2100, "FUELOIL": 300, "ATIKISI": 400,
+    "NAFTA": 100, "LNG": 500,
+}
+
 def gercek_uretim(r):
     toplam_gercek = gercek_toplam.get(r["tip"], 0)
     toplam_etkin = tip_etkin.get(r["tip"], 0)
-    if toplam_etkin > 0 and toplam_gercek > 0:
-        uretim = toplam_gercek * (r["etkin_mw"] / toplam_etkin)
-        return min(uretim, r["etkin_mw"])  # kapasiteyi gecemez
+    turkiye_toplam = TURKIYE_KURULU.get(r["tip"], toplam_etkin)
+    if toplam_etkin > 0 and toplam_gercek > 0 and turkiye_toplam > 0:
+        # 1. Tier 1'in o tipteki payi: bizim etkin / Turkiye toplami
+        # Ornek HES: 6763 / 32500 = %20.8
+        # 2. Tier 1'e dusen gercek uretim: 13000 * %20.8 = 2704 MW
+        # 3. Onu santraller arasinda paylastir
+        tier1_payi = toplam_etkin / turkiye_toplam
+        tier1_uretim = toplam_gercek * tier1_payi
+        uretim = tier1_uretim * (r["etkin_mw"] / toplam_etkin)
+        return min(uretim, r["etkin_mw"])
     return 0
 
 df_t1_arz["Tahmini Uretim (MW)"] = df_t1_arz.apply(gercek_uretim, axis=1)
@@ -885,11 +914,7 @@ df_t1_arz["Durum Rozet"] = df_t1_arz["ad"].apply(durum_rozeti)
 sec_tip = st.multiselect("Kaynak Filtrele", options=sorted(df_t1_arz["tip"].unique()), default=sorted(df_t1_arz["tip"].unique()), key="arz_tip")
 sec_bolge = st.multiselect("Bolge Filtrele", options=sorted(df_t1_arz["bolge"].unique()), default=sorted(df_t1_arz["bolge"].unique()), key="arz_bolge")
 filtreli = df_t1_arz[(df_t1_arz["tip"].isin(sec_tip)) & (df_t1_arz["bolge"].isin(sec_bolge))]
-def tr_mw(x):
-    try:
-        return f"{float(x):,.0f}".replace(",", ".") + " MW"
-    except:
-        return "-"
+
 
 satirlar = ""
 for _, r in filtreli.iterrows():
