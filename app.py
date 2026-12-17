@@ -514,7 +514,7 @@ SANTRALLER = [
     {"ad": "Ankara (Baymina)", "il": "Ankara", "tip": "GAZ", "guc_mw": 770, "bolge": "İç Anadolu"},
     {"ad": "Afşin-Elbistan A+B", "il": "K.Maraş", "tip": "KOMUR", "guc_mw": 2800, "bolge": "Akdeniz"},
     {"ad": "Soma Termik", "il": "Manisa", "tip": "KOMUR", "guc_mw": 990, "bolge": "Ege"},
-    {"ad": "Can Termik", "il": "Çanakkale", "tip": "KOMUR", "guc_mw": 660, "bolge": "Marmara"},
+    {"ad": "Çan Termik", "il": "Çanakkale", "tip": "KOMUR", "guc_mw": 660, "bolge": "Marmara"},
     {"ad": "Zonguldak (Eren)", "il": "Zonguldak", "tip": "KOMUR", "guc_mw": 2790, "bolge": "Karadeniz"},
     {"ad": "Çanakkale RES Bolgesi", "il": "Çanakkale", "tip": "RES", "guc_mw": 800, "bolge": "Marmara"},
     {"ad": "Erciyes RES", "il": "Kayseri", "tip": "RES", "guc_mw": 150, "bolge": "İç Anadolu"},
@@ -557,9 +557,8 @@ rt_df_arz, rt_mesaj_arz = epias_rt_gen_arz()
 st.caption(f"Veri kaynagi: EPIAS rt-gen | {rt_mesaj_arz}")
 
 st.markdown("#### Canli Uretim - Kaynak Bazli")
-if rt_df_arz is not None and len(rt_df_arz) > 0:
-    
-    # --- Basliklari Turkcelestir, gereksizleri at, okunabilir yap ---
+
+# --- Basliklari Turkcelestir ---
 CEVIRI = {
     "date": "Tarih",
     "hour": "Saat",
@@ -578,33 +577,27 @@ CEVIRI = {
     "biomass": "Biyokutle",
     "naphta": "Nafta",
     "lng": "LNG",
-    "importExport": "Ithalat - Ihracat (+ ithalat / - ihracat)",
+    "importExport": "Ithalat - Ihracat",
     "wasteheat": "Atik Isi",
 }
 
-rt_goster = rt_df_arz.tail(24).copy()
-# Sadece ismi bilinen kolonlari al, tarih saatini duzelt
-rt_goster = rt_goster.rename(columns=CEVIRI)
-# Tarihi 16.12.2026 17:00 gibi goster
-if "Tarih" in rt_goster.columns:
-    rt_goster["Tarih"] = pd.to_datetime(rt_goster["Tarih"]).dt.strftime("%d.%m.%Y")
-
-# Kolon sirasi: once Tarih, Saat, Toplam, sonra kaynaklar
-istenen = ["Tarih", "Saat", "Toplam Uretim (MW)", "Barajli HES", "Akarsu HES", "Dogalgaz", "Ithal Komur", "Linyit", "Tas Komuru", "Asfaltit Komur", "Ruzgar", "Gunes", "Jeotermal", "Biyokutle", "Fuel Oil", "Atik Isi", "Nafta", "LNG", "Ithalat - Ihracat (+ ithalat / - ihracat)"]
-mevcut = [c for c in istenen if c in rt_goster.columns]
-rt_goster = rt_goster[mevcut]
-
-# Sayilari 1 ondalikla goster
-for c in rt_goster.columns:
-    if c not in ["Tarih", "Saat"]:
-        rt_goster[c] = pd.to_numeric(rt_goster[c], errors="coerce").round(0)
-
-st.dataframe(rt_goster, use_container_width=True, hide_index=True)
-st.caption("Nasil okunur? Her satir 1 saattir. Ornegin 18:00 satirinda Gunes 3 MW'a duser, Dogalgaz 10.260 MW'a cikar. Ithalat - Ihracat sutunu eksi ise o saatte disari elektrik satmisiz demektir.")
-
-
+if rt_df_arz is not None and len(rt_df_arz) > 0:
+    rt_goster = rt_df_arz.tail(24).copy()
+    rt_goster = rt_goster.rename(columns=CEVIRI)
+    if "Tarih" in rt_goster.columns:
+        rt_goster["Tarih"] = pd.to_datetime(rt_goster["Tarih"]).dt.strftime("%d.%m.%Y")
+    istenen = ["Tarih", "Saat", "Toplam Uretim (MW)", "Barajli HES", "Akarsu HES", "Dogalgaz", "Ithal Komur", "Linyit", "Tas Komuru", "Asfaltit Komur", "Ruzgar", "Gunes", "Jeotermal", "Biyokutle", "Fuel Oil", "Atik Isi", "Nafta", "LNG", "Ithalat - Ihracat"]
+    mevcut = [c for c in istenen if c in rt_goster.columns]
+    rt_goster = rt_goster[mevcut]
+    for c in rt_goster.columns:
+        if c not in ["Tarih", "Saat"]:
+            rt_goster[c] = pd.to_numeric(rt_goster[c], errors="coerce").round(0)
+    st.dataframe(rt_goster, use_container_width=True, hide_index=True)
+    st.caption("Nasil okunur? Her satir 1 saattir. Ithalat - Ihracat sutunu eksi ise o saatte disari elektrik satmisiz demektir.")
 else:
     st.markdown('<div class="enertiks-kutu kutu-gri">Canli uretim cekilemedi. Asagidaki tablo statik kurulu guc ve Tier 2 toplami ile calisiyor.</div>', unsafe_allow_html=True)
+
+
 
 # Kapsama
 st.markdown("#### Kapsama Orani")
