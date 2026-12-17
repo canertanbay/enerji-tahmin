@@ -589,10 +589,27 @@ if rt_df_arz is not None and len(rt_df_arz) > 0:
     istenen = ["Tarih", "Saat", "Toplam Uretim (MW)", "Barajli HES", "Akarsu HES", "Dogalgaz", "Ithal Komur", "Linyit", "Tas Komuru", "Asfaltit Komur", "Ruzgar", "Gunes", "Jeotermal", "Biyokutle", "Fuel Oil", "Atik Isi", "Nafta", "LNG", "Ithalat - Ihracat"]
     mevcut = [c for c in istenen if c in rt_goster.columns]
     rt_goster = rt_goster[mevcut]
+    
+
+
+        # --- Format: 1.000 MW, nokta ayiracli + birim ---
+    def tr_format(x):
+        try:
+            if pd.isna(x):
+                return "-"
+            # 12345.6 -> "12.346 MW"
+            return f"{float(x):,.0f}".replace(",", ".") + " MW"
+        except:
+            return str(x)
+
     for c in rt_goster.columns:
         if c not in ["Tarih", "Saat"]:
-            rt_goster[c] = pd.to_numeric(rt_goster[c], errors="coerce").round(0)
+            rt_goster[c] = pd.to_numeric(rt_goster[c], errors="coerce")
+            rt_goster[c] = rt_goster[c].apply(tr_format)
     st.dataframe(rt_goster, use_container_width=True, hide_index=True)
+
+
+
     st.caption("Nasil okunur? Her satir 1 saattir. Ithalat - Ihracat sutunu eksi ise o saatte disari elektrik satmisiz demektir.")
 else:
     st.markdown('<div class="enertiks-kutu kutu-gri">Canli uretim cekilemedi. Asagidaki tablo statik kurulu guc ve Tier 2 toplami ile calisiyor.</div>', unsafe_allow_html=True)
@@ -610,6 +627,7 @@ c1.metric("Tier 1 Kurulu Guc", f"{tier1_guc:,.0f} MW")
 c2.metric("Tier 2 Kurulu Guc", f"{tier2_guc:,.0f} MW")
 c3.metric("Toplam (Bu Sayfada)", f"{toplam_kurulu:,.0f} MW")
 c4.metric("Tier 1 Kapsama", f"%{kapsama:.1f}")
+
 if kapsama < 70:
     st.markdown(f'<div class="enertiks-kutu kutu-uyari">Kapsama %{kapsama:.1f} - Dusuk. Tier 1 listesine santral eklenmesi gerekir.</div>', unsafe_allow_html=True)
 elif kapsama < 85:
@@ -631,7 +649,6 @@ st.caption("Ornek: GES tarafinda Tier 1'de 2.350 MW var, Tier 2'de 8.900 MW var.
 
 # Tier 1 tablosu
 st.markdown("#### Tier 1 - Buyuk Santraller (Tek Tek Takip)")
-st.caption("Durum sutunu su an ornek veridir. Faz 1b'de Piyasa Mesaj Sistemi'ne baglanip gercek ariza / bakim bilgisi cekilecektir.")
 
 
 
@@ -814,17 +831,71 @@ for _, (durum, kayip, _) in pms_harita.items():
 
 
 
-kf_map = {"HES": 0.45, "GAZ": 0.55, "KOMUR": 0.70, "RES": 0.30, "GES": 0.15}
-df_t1_arz["Tahmini Uretim (MW)"] = df_t1_arz.apply(lambda r: r["guc_mw"] * kf_map.get(r["tip"], 0.4), axis=1)
+# ============================================================
+# FAZ 1c - kf_map kaldirildi, gercek rt-gen dagitimi geldi
+# ============================================================
+# rt-gen'den son saatin gercek tip toplamlarini al
+gercek_toplam = {}
+if rt_df_arz is not None and len(rt_df_arz) > 0:
+    son = rt_df_arz.tail(1).iloc[0]
+    def al(kolon):
+        try:
+            return float(son[kolon]) if kolon in rt_df_arz.columns else 0
+        except:
+            return 0
+    # Senin tip adlarin -> rt-gen kolonlari
+    gercek_toplam = {
+        "HES": al("dammedHydro") + al("river"),
+        "GAZ": al("naturalGas"),
+        "KOMUR": al("lignite") + al("importCoal") + al("blackCoal") + al("asphaltiteCoal"),
+        "RES": al("wind"),
+        "GES": al("sun"),
+        "JEO": al("geothermal"),
+        "BIYO": al("biomass"),
+        "FUELOIL": al("fueloil"),
+        "ATIKISI": al("wasteheat"),
+        "NAFTA": al("naphta"),
+        "LNG": al("lng"),
+    }
+
+# 1. Etkin kapasite = guc - PMS kaybi (arizadaki santral daha az uretir)
+def etkin_hesapla(r):
+    kayip = 0
+    bulunan = pms_bul(r["ad"])
+    if bulunan is not None:
+        kayip = bulunan[1]
+    return max(0, r["guc_mw"] - kayip)
+
+df_t1_arz["etkin_mw"] = df_t1_arz.apply(etkin_hesapla, axis=1)
+# 2. Tip bazinda toplam etkin kapasite
+tip_etkin = df_t1_arz.groupby("tip")["etkin_mw"].sum().to_dict()
+
+# 3. Dagit: o tipin gercek uretimini, santraller arasinda etkin guce gore paylastir
+def gercek_uretim(r):
+    toplam_gercek = gercek_toplam.get(r["tip"], 0)
+    toplam_etkin = tip_etkin.get(r["tip"], 0)
+    if toplam_etkin > 0 and toplam_gercek > 0:
+        uretim = toplam_gercek * (r["etkin_mw"] / toplam_etkin)
+        return min(uretim, r["etkin_mw"])  # kapasiteyi gecemez
+    return 0
+
+df_t1_arz["Tahmini Uretim (MW)"] = df_t1_arz.apply(gercek_uretim, axis=1)
 df_t1_arz["Kapasite Kullanim %"] = (df_t1_arz["Tahmini Uretim (MW)"] / df_t1_arz["guc_mw"] * 100).round(1)
 df_t1_arz["Durum Rozet"] = df_t1_arz["ad"].apply(durum_rozeti)
 sec_tip = st.multiselect("Kaynak Filtrele", options=sorted(df_t1_arz["tip"].unique()), default=sorted(df_t1_arz["tip"].unique()), key="arz_tip")
 sec_bolge = st.multiselect("Bolge Filtrele", options=sorted(df_t1_arz["bolge"].unique()), default=sorted(df_t1_arz["bolge"].unique()), key="arz_bolge")
 filtreli = df_t1_arz[(df_t1_arz["tip"].isin(sec_tip)) & (df_t1_arz["bolge"].isin(sec_bolge))]
+def tr_mw(x):
+    try:
+        return f"{float(x):,.0f}".replace(",", ".") + " MW"
+    except:
+        return "-"
+
 satirlar = ""
 for _, r in filtreli.iterrows():
-    satirlar += f"<tr><td>{r['ad']}</td><td>{r['il']}</td><td>{r['tip']}</td><td>{r['bolge']}</td><td>{r['guc_mw']:,.0f}</td><td>{r['Tahmini Uretim (MW)']:,.0f}</td><td>%{r['Kapasite Kullanim %']:.1f}</td><td>{r['Durum Rozet']}</td></tr>"
-st.markdown(f"""<table><thead><tr><th>Santral</th><th>Il</th><th>Kaynak</th><th>Bolge</th><th>Kurulu Guc (MW)</th><th>Tahmini Uretim (MW)</th><th>Kapasite Kullanim</th><th>Durum</th></tr></thead><tbody>{satirlar}</tbody></table>""", unsafe_allow_html=True)
+    satirlar += f"<tr><td>{r['ad']}</td><td>{r['il']}</td><td>{r['tip']}</td><td>{r['bolge']}</td><td>{tr_mw(r['guc_mw'])}</td><td>{tr_mw(r['Tahmini Uretim (MW)'])}</td><td>%{r['Kapasite Kullanim %']:.1f}</td><td>{r['Durum Rozet']}</td></tr>"
+st.markdown(f"""<table><thead><tr><th>Santral</th><th>Il</th><th>Kaynak</th><th>Bolge</th><th>Kurulu Guc</th><th>Gercek Uretim (rt-gen)</th><th>Kapasite Kullanim</th><th>Durum</th></tr></thead><tbody>{satirlar}</tbody></table>""", unsafe_allow_html=True)
+
 
 # Tier 2 tablosu
 st.markdown("#### Tier 2 - Kucuk Santraller (Toplu Takip)")
