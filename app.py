@@ -693,17 +693,22 @@ if isinstance(pms_df, pd.DataFrame) and len(pms_df) > 0:
         if aday in cols_lower:
             tip_col = cols_lower[aday]
             break
-    # Mesaj metni kolonu
+        # Mesaj metni kolonu - EPIAS'ta adi "reason"
     metin_col = None
-    for aday in ["message", "mesaj", "description", "aciklama", "content"]:
+    for aday in ["reason", "message", "mesaj", "description", "aciklama", "content"]:
         if aday in cols_lower:
             metin_col = cols_lower[aday]
             break
-    # Kayip guc kolonu
-    kayip_col = None
-    for aday in ["unavailablecapacity", "kayipguc", "capacity", "guc", "mw", "unavailable"]:
+    # Guc kolonlari - kayip = operatorPower - capacityAtCaseTime
+    operator_col = None
+    for aday in ["operatorpower", "operator"]:
         if aday in cols_lower:
-            kayip_col = cols_lower[aday]
+            operator_col = cols_lower[aday]
+            break
+    capacity_col = None
+    for aday in ["capacityatcasetime", "capacity", "availablecapacity"]:
+        if aday in cols_lower:
+            capacity_col = cols_lower[aday]
             break
 
     if ad_col is not None:
@@ -719,24 +724,30 @@ if isinstance(pms_df, pd.DataFrame) and len(pms_df) > 0:
                 if tip_col is not None:
                     tip = str(r[tip_col])
                 birlesik = (tip + " " + metin).lower()
-                # Durum belirle
                 if "ariza" in birlesik or "arıza" in birlesik or "failure" in birlesik or "outage" in birlesik:
                     durum = "ARIZA"
                 elif "bakim" in birlesik or "bakım" in birlesik or "maintenance" in birlesik:
                     durum = "PLANLI BAKIM"
                 elif "kisit" in birlesik or "kısıt" in birlesik or "limit" in birlesik:
                     durum = "KISIT"
+                elif "durus" in birlesik or "duruş" in birlesik or "devre disi" in birlesik or "devre dışı" in birlesik:
+                    durum = "ARIZA"
                 else:
-                    continue
+                    # reason bos degilse ama kelime tutmadiysa yine de ariza say
+                    # cunku PMS'e dusen mesajin tamami zaten ariza / kisit demek
+                    if metin.strip() and metin.strip().lower() != "nan":
+                        durum = "ARIZA"
+                    else:
+                        continue
+                # Kayip hesap: operator - o anki kapasite
                 kayip = 0
-                if kayip_col is not None:
-                    try:
-                        kayip = float(r[kayip_col])
-                    except:
-                        kayip = 0
-                # Ayni santralde birden fazla mesaj varsa en kotusunu tut
+                try:
+                    op = float(r[operator_col]) if operator_col is not None else 0
+                    cap = float(r[capacity_col]) if capacity_col is not None else 0
+                    kayip = max(0, op - cap)
+                except:
+                    kayip = 0
                 key = ad_raw.lower()
-                # Oncelik: ARIZA > PLANLI BAKIM > KISIT
                 oncelik = {"ARIZA": 3, "PLANLI BAKIM": 2, "KISIT": 1}
                 if key not in pms_harita or oncelik[durum] >= oncelik[pms_harita[key][0]]:
                     pms_harita[key] = (durum, kayip, metin[:120])
@@ -745,17 +756,21 @@ if isinstance(pms_df, pd.DataFrame) and len(pms_df) > 0:
 
 # Tier 1 listesindeki ad ile PMS'deki ad tam ayni olmayabilir
 # O yuzden icerme ile eslestiriyoruz: "Hamitabat" hem listede hem PMS'de gecer
+def sadelestir(s):
+    return s.lower().replace("ı","i").replace("ş","s").replace("ğ","g").replace("ü","u").replace("ö","o").replace("ç","c").replace("dgkç","").replace("dgkcs","").replace("hes","").replace("tes","").strip()
+
 def pms_bul(santral_adi):
-    ad_low = santral_adi.lower()
-    # 1) Tam eslesme
-    if ad_low in pms_harita:
-        return pms_harita[ad_low]
-    # 2) Icerme: listemizdeki ana kelime PMS adinda geciyor mu
-    # Ornegin "Afsin-Elbistan A+B" icin "afsin" veya "elbistan" yeterli
+    ad_low = sadelestir(santral_adi)
+    # 1) Tam eslesme - sadelestirilmis
+    for k, v in pms_harita.items():
+        if sadelestir(k) == ad_low:
+            return v
+    # 2) Icerme
     ana = ad_low.split("(")[0].strip().split(" ")[0]
     if len(ana) >= 4:
         for k, v in pms_harita.items():
-            if ana in k or k in ad_low:
+            ks = sadelestir(k)
+            if ana in ks or ks in ad_low:
                 return v
     return None
 
