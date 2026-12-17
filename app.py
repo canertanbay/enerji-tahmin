@@ -529,6 +529,49 @@ SANTRALLER = [
     {"ad": "Soma RES", "il": "Manisa", "tip": "RES", "guc_mw": 240, "bolge": "Ege"},
     {"ad": "Karapınar GES", "il": "Konya", "tip": "GES", "guc_mw": 1350, "bolge": "İç Anadolu"},
     {"ad": "Kalyon GES", "il": "Konya", "tip": "GES", "guc_mw": 1000, "bolge": "İç Anadolu"},
+    # --- FAZ 2 - Tier 1 Genisletme: En buyuk GES + RES + HES ---
+# Guc degerleri TEIAS / EPİAŞ kurulu guc listelerinden yaklasik, sunum icin yeterli
+ek_santraller = [
+    # --- GES - En buyuk gunesler ---
+    {"ad": "Karapinar GES (Kalyon)", "il": "Konya", "tip": "GES", "bolge": "Ic Anadolu", "guc_mw": 1350},
+    {"ad": "Kalyon GES 2", "il": "Konya", "tip": "GES", "bolge": "Ic Anadolu", "guc_mw": 270},
+    {"ad": "Ankara GES Kumul", "il": "Ankara", "tip": "GES", "bolge": "Ic Anadolu", "guc_mw": 180},
+    {"ad": "Sanliurfa GES Kumul", "il": "Sanliurfa", "tip": "GES", "bolge": "Guneydogu", "guc_mw": 420},
+    {"ad": "Gaziantep GES Kumul", "il": "Gaziantep", "tip": "GES", "bolge": "Guneydogu", "guc_mw": 310},
+    {"ad": "Konya GES Kumul", "il": "Konya", "tip": "GES", "bolge": "Ic Anadolu", "guc_mw": 650},
+    {"ad": "Kayseri GES Kumul", "il": "Kayseri", "tip": "GES", "bolge": "Ic Anadolu", "guc_mw": 380},
+    {"ad": "Elazig GES Kumul", "il": "Elazig", "tip": "GES", "bolge": "Dogu", "guc_mw": 220},
+    {"ad": "Van GES Kumul", "il": "Van", "tip": "GES", "bolge": "Dogu", "guc_mw": 280},
+    {"ad": "Afyon GES Kumul", "il": "Afyonkarahisar", "tip": "GES", "bolge": "Ege", "guc_mw": 240},
+    # --- RES - En buyuk ruzgarlar ---
+    {"ad": "Soma RES", "il": "Manisa", "tip": "RES", "bolge": "Ege", "guc_mw": 312},
+    {"ad": "Karakurt RES", "il": "Balikesir", "tip": "RES", "bolge": "Marmara", "guc_mw": 210},
+    {"ad": "Bergama RES", "il": "Izmir", "tip": "RES", "bolge": "Ege", "guc_mw": 180},
+    {"ad": "Aliaga RES", "il": "Izmir", "tip": "RES", "bolge": "Ege", "guc_mw": 240},
+    {"ad": "Canakkale RES Kumul", "il": "Canakkale", "tip": "RES", "bolge": "Marmara", "guc_mw": 680},
+    {"ad": "Balikesir RES Kumul", "il": "Balikesir", "tip": "RES", "bolge": "Marmara", "guc_mw": 520},
+    {"ad": "Izmir RES Kumul", "il": "Izmir", "tip": "RES", "bolge": "Ege", "guc_mw": 610},
+    {"ad": "Manisa RES Kumul", "il": "Manisa", "tip": "RES", "bolge": "Ege", "guc_mw": 430},
+    {"ad": "Hatay RES Kumul", "il": "Hatay", "tip": "RES", "bolge": "Akdeniz", "guc_mw": 380},
+    {"ad": "Kirklareli RES Kumul", "il": "Kirklareli", "tip": "RES", "bolge": "Marmara", "guc_mw": 350},
+    # --- HES - Eksik buyuk barajlar ---
+    {"ad": "Ilisu Baraji", "il": "Mardin", "tip": "HES", "bolge": "Guneydogu", "guc_mw": 1200},
+    {"ad": "Yusufeli Baraji", "il": "Artvin", "tip": "HES", "bolge": "Karadeniz", "guc_mw": 558},
+    {"ad": "Birecik Baraji", "il": "Sanliurfa", "tip": "HES", "bolge": "Guneydogu", "guc_mw": 672},
+    {"ad": "Kargi Baraji (HES)", "il": "Corum", "tip": "HES", "bolge": "Karadeniz", "guc_mw": 102},
+    {"ad": "Oymapinar Baraji", "il": "Antalya", "tip": "HES", "bolge": "Akdeniz", "guc_mw": 540},
+    {"ad": "Altnkaya Baraji", "il": "Samsun", "tip": "HES", "bolge": "Karadeniz", "guc_mw": 703},
+    {"ad": "Boyabat Baraji", "il": "Sinop", "tip": "HES", "bolge": "Karadeniz", "guc_mw": 513},
+    {"ad": "Artvin Baraji", "il": "Artvin", "tip": "HES", "bolge": "Karadeniz", "guc_mw": 178},
+    # --- JEO + BIYO - Kucuk ama onemli ---
+    {"ad": "Germencik JES", "il": "Aydin", "tip": "JEO", "bolge": "Ege", "guc_mw": 98},
+    {"ad": "Kizildere JES", "il": "Denizli", "tip": "JEO", "bolge": "Ege", "guc_mw": 95},
+    {"ad": "Alaaddin JES", "il": "Aydin", "tip": "JEO", "bolge": "Ege", "guc_mw": 120},
+    {"ad": "Aydin JES Kumul", "il": "Aydin", "tip": "JEO", "bolge": "Ege", "guc_mw": 350},
+    {"ad": "Istanbul Biyokutle", "il": "Istanbul", "tip": "BIYO", "bolge": "Marmara", "guc_mw": 180},
+    {"ad": "Ankara Biyokutle", "il": "Ankara", "tip": "BIYO", "bolge": "Ic Anadolu", "guc_mw": 120},
+]
+
 ]
 TIER2_TOPLU = [
     {"tip": "RES", "bolge": "Ege", "adet": 142, "toplam_guc_mw": 1850, "arizali_mw": 45},
@@ -543,6 +586,12 @@ TIER2_TOPLU = [
 ]
 df_t1_arz = pd.DataFrame(SANTRALLER)
 df_t2_arz = pd.DataFrame(TIER2_TOPLU)
+
+# Ek santralleri ana listeye ekle, mukerrer varsa at
+if 'df_t1_arz' in locals() and len(ek_santraller) > 0:
+    df_ek = pd.DataFrame(ek_santraller)
+    df_t1_arz = pd.concat([df_t1_arz, df_ek], ignore_index=True)
+    df_t1_arz = df_t1_arz.drop_duplicates(subset=["ad"], keep="first").reset_index(drop=True)
 
 # Canli uretim - rt-gen
 @st.cache_data(ttl=900)
@@ -805,7 +854,7 @@ def durum_rozeti(ad):
         return '<span class="enertiks-badge badge-normal">NORMAL</span>'
     durum, kayip, ozet = bulunan
     if durum == "ARIZA":
-        yazi = f"ARIZA - {kayip:,.0f} MW KAYIP" if kayip > 0 else "ARIZA"
+        yazi = f"ARIZA - {kayip:,.0f} MW KAYIP".replace(",", ".") if kayip > 10 else "ARIZA"
         return f'<span class="enertiks-badge badge-ariza">{yazi}</span>'
     if durum == "PLANLI BAKIM":
         yazi = f"PLANLI BAKIM - {kayip:,.0f} MW" if kayip > 0 else "PLANLI BAKIM"
