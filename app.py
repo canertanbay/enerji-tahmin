@@ -529,7 +529,8 @@ SANTRALLER = [
     {"ad": "Soma RES", "il": "Manisa", "tip": "RES", "guc_mw": 240, "bolge": "Ege"},
     {"ad": "Karapınar GES", "il": "Konya", "tip": "GES", "guc_mw": 1350, "bolge": "İç Anadolu"},
     {"ad": "Kalyon GES", "il": "Konya", "tip": "GES", "guc_mw": 1000, "bolge": "İç Anadolu"},
-    # --- FAZ 2 - Tier 1 Genisletme: En buyuk GES + RES + HES ---
+]
+# --- FAZ 2 - Tier 1 Genisletme: En buyuk GES + RES + HES ---
 # Guc degerleri TEIAS / EPİAŞ kurulu guc listelerinden yaklasik, sunum icin yeterli
 ek_santraller = [
     # --- GES - En buyuk gunesler ---
@@ -570,8 +571,6 @@ ek_santraller = [
     {"ad": "Aydin JES Kumul", "il": "Aydin", "tip": "JEO", "bolge": "Ege", "guc_mw": 350},
     {"ad": "Istanbul Biyokutle", "il": "Istanbul", "tip": "BIYO", "bolge": "Marmara", "guc_mw": 180},
     {"ad": "Ankara Biyokutle", "il": "Ankara", "tip": "BIYO", "bolge": "Ic Anadolu", "guc_mw": 120},
-]
-
 ]
 TIER2_TOPLU = [
     {"tip": "RES", "bolge": "Ege", "adet": 142, "toplam_guc_mw": 1850, "arizali_mw": 45},
