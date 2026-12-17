@@ -502,36 +502,36 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 SANTRALLER = [
-    {"ad": "Ataturk Baraji", "il": "Sanliurfa", "tip": "HES", "guc_mw": 2405, "bolge": "Guneydogu"},
-    {"ad": "Karakaya Baraji", "il": "Diyarbakir", "tip": "HES", "guc_mw": 1800, "bolge": "Guneydogu"},
-    {"ad": "Keban Baraji", "il": "Elazig", "tip": "HES", "guc_mw": 1330, "bolge": "Dogu"},
-    {"ad": "Deriner Baraji", "il": "Artvin", "tip": "HES", "guc_mw": 670, "bolge": "Dogu"},
-    {"ad": "Yusufeli Baraji", "il": "Artvin", "tip": "HES", "guc_mw": 558, "bolge": "Dogu"},
-    {"ad": "Hamitabat", "il": "Kirklareli", "tip": "GAZ", "guc_mw": 1120, "bolge": "Marmara"},
+    {"ad": "Ataturk Barajı", "il": "Şanlıurfa", "tip": "HES", "guc_mw": 2405, "bolge": "Güneydoğu"},
+    {"ad": "Karakaya Barajı", "il": "Diyarbakir", "tip": "HES", "guc_mw": 1800, "bolge": "Güneydoğu"},
+    {"ad": "Keban Barajı", "il": "Elazığ", "tip": "HES", "guc_mw": 1330, "bolge": "Doğu"},
+    {"ad": "Deriner Barajı", "il": "Artvin", "tip": "HES", "guc_mw": 670, "bolge": "Doğu"},
+    {"ad": "Yusufeli Barajı", "il": "Artvin", "tip": "HES", "guc_mw": 558, "bolge": "Doğu"},
+    {"ad": "Hamitabat", "il": "Kırklareli", "tip": "GAZ", "guc_mw": 1120, "bolge": "Marmara"},
     {"ad": "Gebze (ENKA)", "il": "Kocaeli", "tip": "GAZ", "guc_mw": 1540, "bolge": "Marmara"},
-    {"ad": "Izmir (ENKA)", "il": "Izmir", "tip": "GAZ", "guc_mw": 1520, "bolge": "Ege"},
-    {"ad": "Adapazari (ENKA)", "il": "Sakarya", "tip": "GAZ", "guc_mw": 820, "bolge": "Marmara"},
-    {"ad": "Ankara (Baymina)", "il": "Ankara", "tip": "GAZ", "guc_mw": 770, "bolge": "Ic Anadolu"},
-    {"ad": "Afsin-Elbistan A+B", "il": "K.Maras", "tip": "KOMUR", "guc_mw": 2800, "bolge": "Akdeniz"},
+    {"ad": "Izmir (ENKA)", "il": "İzmir", "tip": "GAZ", "guc_mw": 1520, "bolge": "Ege"},
+    {"ad": "Adapazarı (ENKA)", "il": "Sakarya", "tip": "GAZ", "guc_mw": 820, "bolge": "Marmara"},
+    {"ad": "Ankara (Baymina)", "il": "Ankara", "tip": "GAZ", "guc_mw": 770, "bolge": "İç Anadolu"},
+    {"ad": "Afşin-Elbistan A+B", "il": "K.Maraş", "tip": "KOMUR", "guc_mw": 2800, "bolge": "Akdeniz"},
     {"ad": "Soma Termik", "il": "Manisa", "tip": "KOMUR", "guc_mw": 990, "bolge": "Ege"},
-    {"ad": "Can Termik", "il": "Canakkale", "tip": "KOMUR", "guc_mw": 660, "bolge": "Marmara"},
+    {"ad": "Can Termik", "il": "Çanakkale", "tip": "KOMUR", "guc_mw": 660, "bolge": "Marmara"},
     {"ad": "Zonguldak (Eren)", "il": "Zonguldak", "tip": "KOMUR", "guc_mw": 2790, "bolge": "Karadeniz"},
-    {"ad": "Canakkale RES Bolgesi", "il": "Canakkale", "tip": "RES", "guc_mw": 800, "bolge": "Marmara"},
-    {"ad": "Erciyes RES", "il": "Kayseri", "tip": "RES", "guc_mw": 150, "bolge": "Ic Anadolu"},
+    {"ad": "Çanakkale RES Bolgesi", "il": "Çanakkale", "tip": "RES", "guc_mw": 800, "bolge": "Marmara"},
+    {"ad": "Erciyes RES", "il": "Kayseri", "tip": "RES", "guc_mw": 150, "bolge": "İç Anadolu"},
     {"ad": "Soma RES", "il": "Manisa", "tip": "RES", "guc_mw": 240, "bolge": "Ege"},
-    {"ad": "Karapinar GES", "il": "Konya", "tip": "GES", "guc_mw": 1350, "bolge": "Ic Anadolu"},
-    {"ad": "Kalyon GES", "il": "Konya", "tip": "GES", "guc_mw": 1000, "bolge": "Ic Anadolu"},
+    {"ad": "Karapınar GES", "il": "Konya", "tip": "GES", "guc_mw": 1350, "bolge": "İç Anadolu"},
+    {"ad": "Kalyon GES", "il": "Konya", "tip": "GES", "guc_mw": 1000, "bolge": "İç Anadolu"},
 ]
 TIER2_TOPLU = [
     {"tip": "RES", "bolge": "Ege", "adet": 142, "toplam_guc_mw": 1850, "arizali_mw": 45},
     {"tip": "RES", "bolge": "Marmara", "adet": 118, "toplam_guc_mw": 1620, "arizali_mw": 30},
-    {"tip": "RES", "bolge": "Ic Anadolu", "adet": 96, "toplam_guc_mw": 980, "arizali_mw": 12},
-    {"tip": "GES", "bolge": "Ic Anadolu", "adet": 1250, "toplam_guc_mw": 4200, "arizali_mw": 20},
+    {"tip": "RES", "bolge": "İç Anadolu", "adet": 96, "toplam_guc_mw": 980, "arizali_mw": 12},
+    {"tip": "GES", "bolge": "İç Anadolu", "adet": 1250, "toplam_guc_mw": 4200, "arizali_mw": 20},
     {"tip": "GES", "bolge": "Akdeniz", "adet": 890, "toplam_guc_mw": 2800, "arizali_mw": 15},
     {"tip": "GES", "bolge": "Ege", "adet": 640, "toplam_guc_mw": 1900, "arizali_mw": 10},
     {"tip": "HES", "bolge": "Karadeniz", "adet": 210, "toplam_guc_mw": 1450, "arizali_mw": 60},
-    {"tip": "HES", "bolge": "Dogu", "adet": 180, "toplam_guc_mw": 1100, "arizali_mw": 25},
-    {"tip": "BIO/JEO", "bolge": "Tum Turkiye", "adet": 95, "toplam_guc_mw": 1150, "arizali_mw": 5},
+    {"tip": "HES", "bolge": "Doğu", "adet": 180, "toplam_guc_mw": 1100, "arizali_mw": 25},
+    {"tip": "BIO/JEO", "bolge": "Tüm Türkiye", "adet": 95, "toplam_guc_mw": 1150, "arizali_mw": 5},
 ]
 df_t1_arz = pd.DataFrame(SANTRALLER)
 df_t2_arz = pd.DataFrame(TIER2_TOPLU)
@@ -558,7 +558,51 @@ st.caption(f"Veri kaynagi: EPIAS rt-gen | {rt_mesaj_arz}")
 
 st.markdown("#### Canli Uretim - Kaynak Bazli")
 if rt_df_arz is not None and len(rt_df_arz) > 0:
-    st.dataframe(rt_df_arz.tail(24), use_container_width=True, hide_index=True)
+    
+    # --- Basliklari Turkcelestir, gereksizleri at, okunabilir yap ---
+CEVIRI = {
+    "date": "Tarih",
+    "hour": "Saat",
+    "total": "Toplam Uretim (MW)",
+    "naturalGas": "Dogalgaz",
+    "dammedHydro": "Barajli HES",
+    "lignite": "Linyit",
+    "river": "Akarsu HES",
+    "importCoal": "Ithal Komur",
+    "wind": "Ruzgar",
+    "sun": "Gunes",
+    "fueloil": "Fuel Oil",
+    "geothermal": "Jeotermal",
+    "asphaltiteCoal": "Asfaltit Komur",
+    "blackCoal": "Tas Komuru",
+    "biomass": "Biyokutle",
+    "naphta": "Nafta",
+    "lng": "LNG",
+    "importExport": "Ithalat - Ihracat (+ ithalat / - ihracat)",
+    "wasteheat": "Atik Isi",
+}
+
+rt_goster = rt_df_arz.tail(24).copy()
+# Sadece ismi bilinen kolonlari al, tarih saatini duzelt
+rt_goster = rt_goster.rename(columns=CEVIRI)
+# Tarihi 16.12.2026 17:00 gibi goster
+if "Tarih" in rt_goster.columns:
+    rt_goster["Tarih"] = pd.to_datetime(rt_goster["Tarih"]).dt.strftime("%d.%m.%Y")
+
+# Kolon sirasi: once Tarih, Saat, Toplam, sonra kaynaklar
+istenen = ["Tarih", "Saat", "Toplam Uretim (MW)", "Barajli HES", "Akarsu HES", "Dogalgaz", "Ithal Komur", "Linyit", "Tas Komuru", "Asfaltit Komur", "Ruzgar", "Gunes", "Jeotermal", "Biyokutle", "Fuel Oil", "Atik Isi", "Nafta", "LNG", "Ithalat - Ihracat (+ ithalat / - ihracat)"]
+mevcut = [c for c in istenen if c in rt_goster.columns]
+rt_goster = rt_goster[mevcut]
+
+# Sayilari 1 ondalikla goster
+for c in rt_goster.columns:
+    if c not in ["Tarih", "Saat"]:
+        rt_goster[c] = pd.to_numeric(rt_goster[c], errors="coerce").round(0)
+
+st.dataframe(rt_goster, use_container_width=True, hide_index=True)
+st.caption("Nasil okunur? Her satir 1 saattir. Ornegin 18:00 satirinda Gunes 3 MW'a duser, Dogalgaz 10.260 MW'a cikar. Ithalat - Ihracat sutunu eksi ise o saatte disari elektrik satmisiz demektir.")
+
+
 else:
     st.markdown('<div class="enertiks-kutu kutu-gri">Canli uretim cekilemedi. Asagidaki tablo statik kurulu guc ve Tier 2 toplami ile calisiyor.</div>', unsafe_allow_html=True)
 
@@ -684,9 +728,9 @@ try:
     import pydeck as pdk
     renk_map = {"Hidroelektrik": [0, 102, 255], "Dogalgaz": [255, 128, 0], "Gunes": [255, 220, 0], "Komur": [50, 50, 50], "Ruzgar": [0, 180, 0],}
     tesisler = pd.DataFrame([
-        {"Tesis": "Ataturk Baraji (HES)", "lat": 37.483, "lon": 38.317, "Tip": "Hidroelektrik", "Guc": "2405 MW", "Sehir": "Sanliurfa", "Durum": "Aktif", "Yillik Uretim": "~7.400 GWh"},
-        {"Tesis": "Karakaya Baraji (HES)", "lat": 38.398, "lon": 39.123, "Tip": "Hidroelektrik", "Guc": "1800 MW", "Sehir": "Diyarbakir", "Durum": "Aktif", "Yillik Uretim": "~3.500 GWh"},
-        {"Tesis": "Keban Baraji (HES)", "lat": 38.799, "lon": 38.746, "Tip": "Hidroelektrik", "Guc": "1330 MW", "Sehir": "Elazig", "Durum": "Aktif", "Yillik Uretim": "~6.000 GWh"},
+        {"Tesis": "Ataturk Barajı (HES)", "lat": 37.483, "lon": 38.317, "Tip": "Hidroelektrik", "Guc": "2405 MW", "Sehir": "Sanliurfa", "Durum": "Aktif", "Yillik Uretim": "~7.400 GWh"},
+        {"Tesis": "Karakaya Barajı (HES)", "lat": 38.398, "lon": 39.123, "Tip": "Hidroelektrik", "Guc": "1800 MW", "Sehir": "Diyarbakir", "Durum": "Aktif", "Yillik Uretim": "~3.500 GWh"},
+        {"Tesis": "Keban Barajı (HES)", "lat": 38.799, "lon": 38.746, "Tip": "Hidroelektrik", "Guc": "1330 MW", "Sehir": "Elazig", "Durum": "Aktif", "Yillik Uretim": "~6.000 GWh"},
         {"Tesis": "Afsin-Elbistan (Komur)", "lat": 38.336, "lon": 37.041, "Tip": "Komur", "Guc": "2800 MW", "Sehir": "Kahramanmaras", "Durum": "Aktif", "Yillik Uretim": "~10.000 GWh"},
         {"Tesis": "Soma Termik (Komur)", "lat": 39.188, "lon": 27.609, "Tip": "Komur", "Guc": "990 MW", "Sehir": "Manisa", "Durum": "Aktif", "Yillik Uretim": "~5.500 GWh"},
         {"Tesis": "Hamithabat (Dogalgaz)", "lat": 41.208, "lon": 27.058, "Tip": "Dogalgaz", "Guc": "1120 MW", "Sehir": "Kirklareli", "Durum": "Aktif", "Yillik Uretim": "~7.000 GWh"},
