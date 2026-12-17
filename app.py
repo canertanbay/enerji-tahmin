@@ -477,6 +477,164 @@ if tuketim_df is not None and len(tuketim_df) > 0:
 else:
     st.warning("Tüketim verisi EPİAŞ'tan çekilemedi. Üstteki caption'daki hatayı bana at, servis ismini birlikte düzeltelim.")
 
+
+
+    # ============================================================
+# FAZ 1 - ARZ VE SANTRALLER - app.py icine gomulu, sol menu yok
+# ============================================================
+st.markdown("---")
+st.markdown("### Arz, Santral ve Emtia Paneli")
+st.caption("Tier 1: 100 MW ve uzeri santraller tek tek takip edilir. Tier 2: 100 MW alti santraller kaynak ve bolge bazinda toplu takip edilir.")
+
+# Kurumsal rozet stili - app.py ile ayni dil
+st.markdown("""
+<style>
+    .enertiks-badge { display:inline-block; padding:3px 10px; border-radius:12px; font-size:12px; font-weight:700; }
+    .badge-normal { background:#dcfce7; color:#166534; }
+    .badge-bakim { background:#fef3c7; color:#92400e; }
+    .badge-ariza { background:#fee2e2; color:#991b1b; }
+    .enertiks-kutu { padding:12px 16px; border-radius:6px; font-size:14px; margin:10px 0; }
+    .kutu-bilgi { background:#eff6ff; color:#1e40af; }
+    .kutu-uyari { background:#fef2f2; color:#991b1b; }
+    .kutu-basarili { background:#f0fdf4; color:#166534; }
+    .kutu-gri { background:#f8fafc; color:#334155; }
+</style>
+""", unsafe_allow_html=True)
+
+SANTRALLER = [
+    {"ad": "Ataturk Baraji", "il": "Sanliurfa", "tip": "HES", "guc_mw": 2405, "bolge": "Guneydogu"},
+    {"ad": "Karakaya Baraji", "il": "Diyarbakir", "tip": "HES", "guc_mw": 1800, "bolge": "Guneydogu"},
+    {"ad": "Keban Baraji", "il": "Elazig", "tip": "HES", "guc_mw": 1330, "bolge": "Dogu"},
+    {"ad": "Deriner Baraji", "il": "Artvin", "tip": "HES", "guc_mw": 670, "bolge": "Dogu"},
+    {"ad": "Yusufeli Baraji", "il": "Artvin", "tip": "HES", "guc_mw": 558, "bolge": "Dogu"},
+    {"ad": "Hamitabat", "il": "Kirklareli", "tip": "GAZ", "guc_mw": 1120, "bolge": "Marmara"},
+    {"ad": "Gebze (ENKA)", "il": "Kocaeli", "tip": "GAZ", "guc_mw": 1540, "bolge": "Marmara"},
+    {"ad": "Izmir (ENKA)", "il": "Izmir", "tip": "GAZ", "guc_mw": 1520, "bolge": "Ege"},
+    {"ad": "Adapazari (ENKA)", "il": "Sakarya", "tip": "GAZ", "guc_mw": 820, "bolge": "Marmara"},
+    {"ad": "Ankara (Baymina)", "il": "Ankara", "tip": "GAZ", "guc_mw": 770, "bolge": "Ic Anadolu"},
+    {"ad": "Afsin-Elbistan A+B", "il": "K.Maras", "tip": "KOMUR", "guc_mw": 2800, "bolge": "Akdeniz"},
+    {"ad": "Soma Termik", "il": "Manisa", "tip": "KOMUR", "guc_mw": 990, "bolge": "Ege"},
+    {"ad": "Can Termik", "il": "Canakkale", "tip": "KOMUR", "guc_mw": 660, "bolge": "Marmara"},
+    {"ad": "Zonguldak (Eren)", "il": "Zonguldak", "tip": "KOMUR", "guc_mw": 2790, "bolge": "Karadeniz"},
+    {"ad": "Canakkale RES Bolgesi", "il": "Canakkale", "tip": "RES", "guc_mw": 800, "bolge": "Marmara"},
+    {"ad": "Erciyes RES", "il": "Kayseri", "tip": "RES", "guc_mw": 150, "bolge": "Ic Anadolu"},
+    {"ad": "Soma RES", "il": "Manisa", "tip": "RES", "guc_mw": 240, "bolge": "Ege"},
+    {"ad": "Karapinar GES", "il": "Konya", "tip": "GES", "guc_mw": 1350, "bolge": "Ic Anadolu"},
+    {"ad": "Kalyon GES", "il": "Konya", "tip": "GES", "guc_mw": 1000, "bolge": "Ic Anadolu"},
+]
+TIER2_TOPLU = [
+    {"tip": "RES", "bolge": "Ege", "adet": 142, "toplam_guc_mw": 1850, "arizali_mw": 45},
+    {"tip": "RES", "bolge": "Marmara", "adet": 118, "toplam_guc_mw": 1620, "arizali_mw": 30},
+    {"tip": "RES", "bolge": "Ic Anadolu", "adet": 96, "toplam_guc_mw": 980, "arizali_mw": 12},
+    {"tip": "GES", "bolge": "Ic Anadolu", "adet": 1250, "toplam_guc_mw": 4200, "arizali_mw": 20},
+    {"tip": "GES", "bolge": "Akdeniz", "adet": 890, "toplam_guc_mw": 2800, "arizali_mw": 15},
+    {"tip": "GES", "bolge": "Ege", "adet": 640, "toplam_guc_mw": 1900, "arizali_mw": 10},
+    {"tip": "HES", "bolge": "Karadeniz", "adet": 210, "toplam_guc_mw": 1450, "arizali_mw": 60},
+    {"tip": "HES", "bolge": "Dogu", "adet": 180, "toplam_guc_mw": 1100, "arizali_mw": 25},
+    {"tip": "BIO/JEO", "bolge": "Tum Turkiye", "adet": 95, "toplam_guc_mw": 1150, "arizali_mw": 5},
+]
+df_t1_arz = pd.DataFrame(SANTRALLER)
+df_t2_arz = pd.DataFrame(TIER2_TOPLU)
+
+# Canli uretim - rt-gen
+@st.cache_data(ttl=900)
+def epias_rt_gen_arz(gun=2):
+    try:
+        from eptr2 import EPTR2
+        email = st.secrets.get("EPIAS_EMAIL", "")
+        password = st.secrets.get("EPIAS_PASSWORD", "")
+        if not email or not password:
+            return None, "Secrets bulunamadi"
+        eptr = EPTR2(username=email, password=password, recycle_tgt=True)
+        bugun = datetime.datetime.now(TR).date()
+        bas = bugun - datetime.timedelta(days=gun)
+        df = eptr.call("rt-gen", start_date=str(bas), end_date=str(bugun))
+        return df, f"rt-gen: {len(df)} satir"
+    except Exception as e:
+        return None, f"rt-gen cekilemedi: {e}"
+
+rt_df_arz, rt_mesaj_arz = epias_rt_gen_arz()
+st.caption(f"Veri kaynagi: EPIAS rt-gen | {rt_mesaj_arz}")
+
+st.markdown("#### Canli Uretim - Kaynak Bazli")
+if rt_df_arz is not None and len(rt_df_arz) > 0:
+    st.dataframe(rt_df_arz.tail(24), use_container_width=True, hide_index=True)
+else:
+    st.markdown('<div class="enertiks-kutu kutu-gri">Canli uretim cekilemedi. Asagidaki tablo statik kurulu guc ve Tier 2 toplami ile calisiyor.</div>', unsafe_allow_html=True)
+
+# Kapsama
+st.markdown("#### Kapsama Orani")
+tier1_guc = df_t1_arz["guc_mw"].sum()
+tier2_guc = df_t2_arz["toplam_guc_mw"].sum()
+toplam_kurulu = tier1_guc + tier2_guc
+kapsama = tier1_guc / toplam_kurulu * 100 if toplam_kurulu > 0 else 0
+c1, c2, c3, c4 = st.columns(4)
+c1.metric("Tier 1 Kurulu Guc", f"{tier1_guc:,.0f} MW")
+c2.metric("Tier 2 Kurulu Guc", f"{tier2_guc:,.0f} MW")
+c3.metric("Toplam (Bu Sayfada)", f"{toplam_kurulu:,.0f} MW")
+c4.metric("Tier 1 Kapsama", f"%{kapsama:.1f}")
+if kapsama < 70:
+    st.markdown(f'<div class="enertiks-kutu kutu-uyari">Kapsama %{kapsama:.1f} - Dusuk. Tier 1 listesine santral eklenmesi gerekir.</div>', unsafe_allow_html=True)
+elif kapsama < 85:
+    st.markdown(f'<div class="enertiks-kutu kutu-bilgi">Kapsama %{kapsama:.1f} - Idare eder. Fiyat tahmininde Tier 2 toplami mutlaka kullanilmalidir.</div>', unsafe_allow_html=True)
+else:
+    st.markdown(f'<div class="enertiks-kutu kutu-basarili">Kapsama %{kapsama:.1f} - Iyi.</div>', unsafe_allow_html=True)
+
+# Kaynak bazinda kapsama
+kaynak_ozet = []
+for tip in ["HES", "GAZ", "KOMUR", "RES", "GES"]:
+    t1 = df_t1_arz[df_t1_arz["tip"] == tip]["guc_mw"].sum()
+    t2 = df_t2_arz[df_t2_arz["tip"] == tip]["toplam_guc_mw"].sum()
+    top = t1 + t2
+    kap = (t1 / top * 100) if top > 0 else 0
+    kaynak_ozet.append({"Kaynak": tip, "Tier 1 (MW)": f"{t1:,.0f}", "Tier 2 Toplu (MW)": f"{t2:,.0f}", "Toplam (MW)": f"{top:,.0f}", "Tier 1 Kapsama %": round(kap, 1)})
+st.markdown("#### Kaynak Bazinda Kapsama")
+st.dataframe(pd.DataFrame(kaynak_ozet), use_container_width=True, hide_index=True)
+st.caption("Ornek: GES tarafinda Tier 1'de 2.350 MW var, Tier 2'de 8.900 MW var. En buyuk 10 GES alinirsa gunes uretiminin buyuk kismi kacirilir.")
+
+# Tier 1 tablosu
+st.markdown("#### Tier 1 - Buyuk Santraller (Tek Tek Takip)")
+st.caption("Durum sutunu su an ornek veridir. Faz 1b'de Piyasa Mesaj Sistemi'ne baglanip gercek ariza / bakim bilgisi cekilecektir.")
+def durum_rozeti(ad):
+    if ad == "Afsin-Elbistan A+B":
+        return '<span class="enertiks-badge badge-bakim">PLANLI BAKIM</span>'
+    if ad == "Soma Termik":
+        return '<span class="enertiks-badge badge-ariza">ARIZA - 120 MW KAYIP</span>'
+    return '<span class="enertiks-badge badge-normal">NORMAL</span>'
+kf_map = {"HES": 0.45, "GAZ": 0.55, "KOMUR": 0.70, "RES": 0.30, "GES": 0.15}
+df_t1_arz["Tahmini Uretim (MW)"] = df_t1_arz.apply(lambda r: r["guc_mw"] * kf_map.get(r["tip"], 0.4), axis=1)
+df_t1_arz["Kapasite Kullanim %"] = (df_t1_arz["Tahmini Uretim (MW)"] / df_t1_arz["guc_mw"] * 100).round(1)
+df_t1_arz["Durum Rozet"] = df_t1_arz["ad"].apply(durum_rozeti)
+sec_tip = st.multiselect("Kaynak Filtrele", options=sorted(df_t1_arz["tip"].unique()), default=sorted(df_t1_arz["tip"].unique()), key="arz_tip")
+sec_bolge = st.multiselect("Bolge Filtrele", options=sorted(df_t1_arz["bolge"].unique()), default=sorted(df_t1_arz["bolge"].unique()), key="arz_bolge")
+filtreli = df_t1_arz[(df_t1_arz["tip"].isin(sec_tip)) & (df_t1_arz["bolge"].isin(sec_bolge))]
+satirlar = ""
+for _, r in filtreli.iterrows():
+    satirlar += f"<tr><td>{r['ad']}</td><td>{r['il']}</td><td>{r['tip']}</td><td>{r['bolge']}</td><td>{r['guc_mw']:,.0f}</td><td>{r['Tahmini Uretim (MW)']:,.0f}</td><td>%{r['Kapasite Kullanim %']:.1f}</td><td>{r['Durum Rozet']}</td></tr>"
+st.markdown(f"""<table><thead><tr><th>Santral</th><th>Il</th><th>Kaynak</th><th>Bolge</th><th>Kurulu Guc (MW)</th><th>Tahmini Uretim (MW)</th><th>Kapasite Kullanim</th><th>Durum</th></tr></thead><tbody>{satirlar}</tbody></table>""", unsafe_allow_html=True)
+
+# Tier 2 tablosu
+st.markdown("#### Tier 2 - Kucuk Santraller (Toplu Takip)")
+st.caption("Tek tek gosterilmez, ancak toplama dahil edilir.")
+df_t2_arz["Kalan Guc (MW)"] = df_t2_arz["toplam_guc_mw"] - df_t2_arz["arizali_mw"]
+df_t2_arz["Ariza %"] = (df_t2_arz["arizali_mw"] / df_t2_arz["toplam_guc_mw"] * 100).round(2)
+satirlar2 = ""
+for _, r in df_t2_arz.iterrows():
+    satirlar2 += f"<tr><td>{r['tip']}</td><td>{r['bolge']}</td><td>{r['adet']}</td><td>{r['toplam_guc_mw']:,.0f}</td><td>{r['arizali_mw']:,.0f}</td><td>{r['Kalan Guc (MW)']:,.0f}</td><td>%{r['Ariza %']:.2f}</td></tr>"
+st.markdown(f"""<table><thead><tr><th>Kaynak</th><th>Bolge</th><th>Santral Adedi</th><th>Toplam Guc (MW)</th><th>Arizali (MW)</th><th>Kalan Guc (MW)</th><th>Ariza %</th></tr></thead><tbody>{satirlar2}</tbody></table>""", unsafe_allow_html=True)
+toplam_ariza = df_t2_arz["arizali_mw"].sum() + 120
+st.markdown(f'<div class="enertiks-kutu kutu-bilgi">Toplam arizali / bakimdaki guc (Tier 1 + Tier 2): {toplam_ariza:,.0f} MW. 1.000 MW uzeri kayip, fiyatin marjinalini etkiler.</div>', unsafe_allow_html=True)
+
+# Emtia
+st.markdown("#### Emtia Fiyatlari - Santrallerin Yakiti")
+st.caption("Faz 2'de bu fiyatlar Akilli modele girecektir. Su an sadece gosterim amacli.")
+e1, e2, e3 = st.columns(3)
+e1.metric("Dogalgaz - EPIAS Spot", "1.250 TL/MWh")
+e2.metric("Ithal Komur - API2", "95 $/ton")
+e3.metric("Marjinal Gaz Maliyeti", "2.850 TL/MWh")
+st.markdown('<div class="enertiks-kutu kutu-gri">Marjinal maliyet mantigi: Bir gaz santrali 1 MWh uretmek icin yaklasik 1,9 MWh gaz yakar. Gaz 1.500 TL/MWh ise elektrik maliyeti 2.850 TL/MWh olur. PTF bu seviyenin altina kolay inmez.</div>', unsafe_allow_html=True)
+
+
 st.markdown("---")
 st.markdown("### Hava Tahminleri - Onumuzdeki 48 Saat - Kayseri")
 col_h1, col_h2 = st.columns(2)
