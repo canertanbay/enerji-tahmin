@@ -642,8 +642,7 @@ st.caption("Durum sutunu su an ornek veridir. Faz 1b'de Piyasa Mesaj Sistemi'ne 
 # ============================================================
 @st.cache_data(ttl=600)
 def pms_cek(gun=2):
-    """EPİAŞ Piyasa Mesaj Sistemi'nden son X günün mesajlarını çeker.
-    Döner: {santral_adi_lower: (durum, kayip_mw, mesaj_ozeti)}"""
+    """EPİAŞ Piyasa Mesaj Sistemi - dogru cagri adi: market-message"""
     try:
         from eptr2 import EPTR2
         email = st.secrets.get("EPIAS_EMAIL", "")
@@ -653,26 +652,25 @@ def pms_cek(gun=2):
         eptr = EPTR2(username=email, password=password, recycle_tgt=True)
         bugun = datetime.datetime.now(TR).date()
         bas = bugun - datetime.timedelta(days=gun)
-        # eptr2'de PMS endpoint'i "pms" olarak geçer
-        df = eptr.call("pms", start_date=str(bas), end_date=str(bugun))
+        # eptr2'de dogru ad market-message. Olmazsa diger adlari dene.
+        df = None
+        son_hata = ""
+        for cagri_adi in ["market-message", "market-message-system", "mms"]:
+            try:
+                df = eptr.call(cagri_adi, start_date=str(bas), end_date=str(bugun))
+                if df is not None:
+                    break
+            except Exception as e:
+                son_hata = str(e)
+                continue
         if df is None or len(df) == 0:
-            return {}, "PMS'de son 48 saatte mesaj yok"
+            return {}, f"PMS'de son 48 saatte mesaj yok veya cekilemedi. Son hata: {son_hata[:100]}"
         return df, f"PMS: {len(df)} mesaj cekildi"
     except Exception as e:
         return {}, f"PMS cekilemedi: {e}"
 
 
-# --- Teshis: PMS gercekten baglandi mi? ---
-with st.expander("PMS Teshis - Ham Mesajlari Goster"):
-    st.write(f"PMS mesaji: {pms_mesaj}")
-    st.write(f"Eslestirilen santral sayisi: {len(pms_harita)}")
-    if isinstance(pms_df, pd.DataFrame) and len(pms_df) > 0:
-        st.write("Son 10 ham mesaj:")
-        st.dataframe(pms_df.tail(10), use_container_width=True, hide_index=True)
-        st.write("Eslestirilen harita:")
-        st.json({k: {"durum": v[0], "kayip": v[1], "ozet": v[2]} for k, v in list(pms_harita.items())[:20]})
-    else:
-        st.write("PMS'den DataFrame gelmedi veya bos. Yani baglanti kurulamamis olabilir.")
+
 
 pms_df, pms_mesaj = pms_cek()
 st.caption(f"Veri kaynagi: EPIAS Piyasa Mesaj Sistemi | {pms_mesaj}")
@@ -773,6 +771,21 @@ def durum_rozeti(ad):
         yazi = f"PLANLI BAKIM - {kayip:,.0f} MW" if kayip > 0 else "PLANLI BAKIM"
         return f'<span class="enertiks-badge badge-bakim">{yazi}</span>'
     return f'<span class="enertiks-badge badge-bakim">KISIT - {kayip:,.0f} MW</span>'
+
+
+
+# --- Teshis: PMS gercekten baglandi mi? ---
+with st.expander("PMS Teshis - Ham Mesajlari Goster"):
+    st.write(f"PMS mesaji: {pms_mesaj}")
+    st.write(f"Eslestirilen santral sayisi: {len(pms_harita)}")
+    if isinstance(pms_df, pd.DataFrame) and len(pms_df) > 0:
+        st.write("Son 10 ham mesaj:")
+        st.dataframe(pms_df.tail(10), use_container_width=True, hide_index=True)
+    else:
+        st.write("PMS'den DataFrame gelmedi veya bos.")
+
+
+
 
 # PMS'deki toplam kaybi hesapla - Tier 2 ile birlikte gosterelim diye
 pms_toplam_kayip = 0
