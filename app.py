@@ -448,7 +448,7 @@ if ptf is not None:
     with st.spinner("3 model hesaplaniyor - Prophet + Akilli biraz surebilir..."):
         df_k = model_klasik(ptf, hedef_bas, hedef_bitis)
         df_p = model_prophet_tahmin(ptf, hedef_bas, hedef_bitis)
-        df_a2 = model_akilli_v2_tahmin(ptf, hava_df, baslangic, bitis)
+        df_a2 = model_akilli_v2_tahmin(ptf, hava_df, hedef_bas, hedef_bitis)
         hedef_all = df_k.merge(df_p, on='ds').merge(df_a, on='ds').merge(df_a2, on='ds')
         hedef_all['Ortalama'] = hedef_all[['Klasik','Prophet','Akilli']].mean(axis=1)
     c1, c2, c3, c4 = st.columns(4)
