@@ -9,6 +9,8 @@ import altair as alt
 import os
 import io
 from openpyxl.chart import LineChart, Reference
+from openpyxl.styles import Font, PatternFill, Alignment
+from openpyxl.utils import get_column_letter
 
 
 def tr_mw(x):
@@ -1118,28 +1120,69 @@ def excel_tahmin_uret():
     df_out = pd.DataFrame({'ds': saatler})
     df_out = df_out.merge(df_k, on='ds', how='left').merge(df_p, on='ds', how='left').merge(df_a, on='ds', how='left')
     df_out = df_out.merge(df_tuk_p.rename(columns={'Prophet': 'Tahmini_Tuketim'}), on='ds', how='left')
-    df_gercek = ptf[['ds','y']].rename(columns={'y': 'Gerceklesen_PTF'})
+    df_gercek = ptf[['ds', 'y']].rename(columns={'y': 'Gerceklesen_PTF'})
     df_out = df_out.merge(df_gercek, on='ds', how='left')
-    df_out['Ortalama'] = df_out[['Klasik','Prophet','Akilli']].mean(axis=1)
+    def dogruluk(tahmin, gercek):
+        if pd.isna(tahmin) or pd.isna(gercek) or gercek == 0:
+            return np.nan
+        return max(0.0, (1 - abs(tahmin - gercek) / abs(gercek)) * 100)
+    df_out['Klasik_Dogruluk'] = [dogruluk(r['Klasik'], r['Gerceklesen_PTF']) for _, r in df_out.iterrows()]
+    df_out['Prophet_Dogruluk'] = [dogruluk(r['Prophet'], r['Gerceklesen_PTF']) for _, r in df_out.iterrows()]
+    df_out['Akilli_Dogruluk'] = [dogruluk(r['Akilli'], r['Gerceklesen_PTF']) for _, r in df_out.iterrows()]
     df_out['Tarih'] = df_out['ds'].dt.strftime("%d.%m.%Y")
     df_out['Saat'] = df_out['ds'].dt.strftime("%H:00")
-    df_final = df_out[["Tarih","Saat","Gerceklesen_PTF","Tahmini_Tuketim","Klasik","Prophet","Akilli","Ortalama"]].copy()
-    df_final.columns = ["Tarih","Saat","Gerceklesen PTF (TL/MWh)","Tahmini Tuketim (MWh)","Klasik (TL/MWh)","Prophet (TL/MWh)","Akilli v1 (TL/MWh)","Ortalama (TL/MWh)"]
+    df_final = df_out[["Tarih", "Saat", "Gerceklesen_PTF", "Klasik", "Klasik_Dogruluk", "Prophet", "Prophet_Dogruluk", "Akilli", "Akilli_Dogruluk", "Tahmini_Tuketim"]].copy()
+    df_final.columns = ["Tarih", "Saat", "Gerceklesen PTF", "Klasik", "Klasik Dogruluk %", "Prophet", "Prophet Dogruluk %", "Akilli v1", "Akilli Dogruluk %", "Tahmini Tuketim (MWh)"]
     output = io.BytesIO()
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
-        df_final.to_excel(writer, sheet_name="Tahmin", index=False)
+        df_final.to_excel(writer, sheet_name="Tahmin", index=False, startrow=21)
         ws = writer.sheets["Tahmin"]
-        for i, w in enumerate([12, 8, 22, 20, 16, 16, 18, 18], start=1):
-            from openpyxl.utils import get_column_letter
+        ws["A1"] = "ENERTIKS - 10 Gunluk Fiyat Tahmini (Onceki 3 Gun + Bugun + Gelecek 6 Gun)"
+        ws["A1"].font = Font(bold=True, size=13, color="1F4E78")
+        ws["A2"] = "Siyah = Gerceklesen | Mavi = Klasik | Turuncu = Prophet | Yesil = Akilli v1 - Ortalama grafikte yok, 3 model ayri ayri"
+        ws["A2"].font = Font(italic=True, size=10, color="595959")
+        ws.merge_cells("A1:J1")
+        ws.merge_cells("A2:J2")
+        header_row = 22
+        for cell in ws[header_row]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="1F4E78")
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        ws.row_dimensions[header_row].height = 30
+        ws.freeze_panes = "A23"
+        ws.auto_filter.ref = f"A{header_row}:J{header_row + len(df_final)}"
+        genislik = [12, 8, 20, 18, 16, 18, 16, 18, 16, 20]
+        for i, w in enumerate(genislik, start=1):
             ws.column_dimensions[get_column_letter(i)].width = w
+        tl_format = '#.##0,00 "₺"'
+        mwh_format = '#.##0 " MWh"'
+        pct_format = '0.0"%"'
+        for r in range(23, 23 + len(df_final)):
+            ws.cell(row=r, column=3).number_format = tl_format
+            ws.cell(row=r, column=4).number_format = tl_format
+            ws.cell(row=r, column=5).number_format = pct_format
+            ws.cell(row=r, column=6).number_format = tl_format
+            ws.cell(row=r, column=7).number_format = pct_format
+            ws.cell(row=r, column=8).number_format = tl_format
+            ws.cell(row=r, column=9).number_format = pct_format
+            ws.cell(row=r, column=10).number_format = mwh_format
         chart = LineChart()
-        chart.title = "10 Gunluk Fiyat - Gerceklesen vs Ortalama Tahmin"
+        chart.title = "10 Gunluk Fiyat - Gerceklesen vs 3 Model (Ayri Ayri)"
         chart.y_axis.title = "TL/MWh"
-        chart.height = 8
-        chart.width = 22
-        chart.add_data(Reference(ws, min_col=3, min_row=1, max_row=len(df_final)+1), titles_from_data=True)
-        chart.add_data(Reference(ws, min_col=8, min_row=1, max_row=len(df_final)+1), titles_from_data=True)
-        ws.add_chart(chart, "J2")
+        chart.x_axis.title = "Saat"
+        chart.height = 9
+        chart.width = 24
+        chart.style = 2
+        data = Reference(ws, min_col=3, min_row=header_row, max_row=header_row + len(df_final))
+        cats = Reference(ws, min_col=1, min_row=header_row + 1, max_row=header_row + len(df_final))
+        chart.add_data(data, titles_from_data=True)
+        chart.set_categories(cats)
+        chart.series[0].graphicalProperties.line.solidFill = "000000"
+        chart.series[0].graphicalProperties.line.width = 28000
+        chart.series[1].graphicalProperties.line.solidFill = "2E75B6"
+        chart.series[2].graphicalProperties.line.solidFill = "ED7D31"
+        chart.series[3].graphicalProperties.line.solidFill = "548235"
+        ws.add_chart(chart, "A3")
     output.seek(0)
     return output.getvalue()
 
