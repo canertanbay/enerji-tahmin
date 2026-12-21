@@ -7,3 +7,4 @@ scikit-learn
 pydeck
 openpyxl
 eptr2
+openpyxl

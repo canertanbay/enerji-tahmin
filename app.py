@@ -7,6 +7,8 @@ import urllib.request
 import json
 import altair as alt
 import os
+import io
+from openpyxl.chart import LineChart, Reference
 
 
 def tr_mw(x):
@@ -53,6 +55,31 @@ try:
     st.image("https://enertiks.com.tr/assets/images/90179461114057930143.png", width=180)
 except:
     pass
+
+# --- SOL MENU ---
+with st.sidebar:
+    st.image("https://enertiks.com.tr/assets/images/90179461114057930143.png", width=140)
+    st.markdown("### Enertiks")
+    st.caption("10 günlük Excel indir")
+
+    if st.button("📊 Excel Olarak İndir", use_container_width=True, key="excel_indir_btn"):
+        with st.spinner("240 satırlık tahmin hazırlanıyor..."):
+            try:
+                excel_bytes = excel_tahmin_uret()
+                st.download_button(
+                    label="⬇️ 10 Günlük Tahmini İndir (.xlsx)",
+                    data=excel_bytes,
+                    file_name=f"fiyat_tahmin_10gun_{pd.Timestamp.now().strftime('%Y%m%d_%H%M')}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    use_container_width=True,
+                    key="excel_download_btn"
+                )
+                st.success("Hazır!")
+            except Exception as e:
+                st.error(f"Hata: {e}")
+
+
+
 st.title("Enerji Fiyat ve Tuketim Dashboard")
 
 if simdi.hour < 13:
@@ -342,6 +369,56 @@ def model_akilli_tahmin(ptf, hava_df, baslangic, bitis):
     except Exception as e:
         st.warning(f"Akilli model calismadi: {e}")
         return pd.DataFrame({'ds': pd.date_range(start=baslangic, end=bitis, freq='h'), 'Akilli': np.nan})
+
+
+    def excel_tahmin_uret():
+    """Onceki 3 gun + Bugun + Gelecek 6 gun = 10 gun / 240 saat"""
+    bugun = pd.Timestamp(simdi.date())
+    baslangic = bugun - pd.Timedelta(days=3)
+    bitis = bugun + pd.Timedelta(days=6) + pd.Timedelta(hours=23)
+
+    saatler = pd.date_range(start=baslangic, end=bitis, freq='h')
+
+    # Mevcut modelleri aynen kullan - tekrar egitme
+    df_k = model_klasik(ptf, baslangic, bitis)
+    df_p = model_prophet_tahmin(ptf, baslangic, bitis)
+    df_a = model_akilli_tahmin(ptf, hava_df, baslangic, bitis)
+    # Tuketim icin de ayni modeller, ama tuketim_df ile
+    df_tuk_k = model_klasik(tuketim_df, baslangic, bitis)
+    df_tuk_p = model_prophet_tahmin(tuketim_df, baslangic, bitis)
+
+    df_out = pd.DataFrame({'ds': saatler})
+    df_out = df_out.merge(df_k, on='ds', how='left').merge(df_p, on='ds', how='left').merge(df_a, on='ds', how='left')
+    # Tuketim tahmini icin Prophet'i al - tabloda en iyisi oydu
+    df_out = df_out.merge(df_tuk_p.rename(columns={'Prophet': 'Tahmini_Tuketim'}), on='ds', how='left')
+
+    # Gerceklesen PTF - ptf'den eslestir
+    df_gercek = ptf[['ds','y']].rename(columns={'y': 'Gerceklesen_PTF'})
+    df_out = df_out.merge(df_gercek, on='ds', how='left')
+    df_out['Ortalama'] = df_out[['Klasik','Prophet','Akilli']].mean(axis=1)
+
+    df_out['Tarih'] = df_out['ds'].dt.strftime("%d.%m.%Y")
+    df_out['Saat'] = df_out['ds'].dt.strftime("%H:00")
+    df_final = df_out[["Tarih","Saat","Gerceklesen_PTF","Tahmini_Tuketim","Klasik","Prophet","Akilli","Ortalama"]].copy()
+    df_final.columns = ["Tarih","Saat","Gerceklesen PTF (TL/MWh)","Tahmini Tuketim (MWh)","Klasik (TL/MWh)","Prophet (TL/MWh)","Akilli v1 (TL/MWh)","Ortalama (TL/MWh)"]
+
+    output = io.BytesIO()
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        df_final.to_excel(writer, sheet_name="Tahmin", index=False)
+        ws = writer.sheets["Tahmin"]
+        for i, w in enumerate([12, 8, 22, 20, 16, 16, 18, 18], start=1):
+            from openpyxl.utils import get_column_letter
+            ws.column_dimensions[get_column_letter(i)].width = w
+        chart = LineChart()
+        chart.title = "10 Gunluk Fiyat - Gerceklesen vs Ortalama Tahmin"
+        chart.y_axis.title = "TL/MWh"
+        chart.height = 8
+        chart.width = 22
+        chart.add_data(Reference(ws, min_col=3, min_row=1, max_row=len(df_final)+1), titles_from_data=True)
+        chart.add_data(Reference(ws, min_col=8, min_row=1, max_row=len(df_final)+1), titles_from_data=True)
+        ws.add_chart(chart, "J2")
+    output.seek(0)
+    return output.getvalue()
 
 st.markdown(f"### Bugunku Oneri - {hedef_str} Icin")
 st.caption(f"Gun dongumuz 13:00. Su an {simdi.strftime('%H:%M')}. {hedef_aciklama}")
