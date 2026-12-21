@@ -739,7 +739,7 @@ if talep_df is not None and rt_df_arz is not None and len(talep_df) > 0 and len(
 
 # --- Talep Grafiği: Gelecek 48 Saat ---
 if talep_df is not None and len(talep_df) > 0:
-    st.markdown("#### Talep Tahmini - Gelecek 48 Saat")
+    st.markdown("#### Talep - Son 48 Saat + Gelecek 48 Saat")
     simdi = pd.Timestamp.now(TR).replace(tzinfo=None)
     # talep_df'deki ds tz'siz olmali, degilse cevir
     t_grafik = talep_df.copy()
@@ -748,13 +748,13 @@ if talep_df is not None and len(talep_df) > 0:
         t_grafik["ds"] = t_grafik["ds"].dt.tz_convert(TR).dt.tz_localize(None)
     except Exception:
         pass
-    gelecek = t_grafik[(t_grafik["ds"] >= simdi) & (t_grafik["ds"] <= simdi + pd.Timedelta(hours=48))].sort_values("ds")
+    gelecek = t_grafik[(t_grafik["ds"] >= simdi - pd.Timedelta(hours=48)) & (t_grafik["ds"] <= simdi + pd.Timedelta(hours=48))].sort_values("ds")
     if len(gelecek) > 0:
         st.line_chart(gelecek.set_index("ds")["talep_mw"], height=320)
         # En yuksek / en dusuk saati soyleyelim
         en_yuksek = gelecek.loc[gelecek["talep_mw"].idxmax()]
         en_dusuk = gelecek.loc[gelecek["talep_mw"].idxmin()]
-        st.caption(f"Gelecek 48 saatte en yüksek talep: {en_yuksek['talep_mw']:,.0f} MW ({pd.to_datetime(en_yuksek['ds']).strftime('%d.%m %H:00')}) | En düşük: {en_dusuk['talep_mw']:,.0f} MW ({pd.to_datetime(en_dusuk['ds']).strftime('%d.%m %H:00')})".replace(",", "."))
+                st.caption(f"96 saatte en yüksek talep: {en_yuksek['talep_mw']:,.0f} MW ({pd.to_datetime(en_yuksek['ds']).strftime('%d.%m %H:00')}) | En düşük: {en_dusuk['talep_mw']:,.0f} MW ({pd.to_datetime(en_dusuk['ds']).strftime('%d.%m %H:00')})".replace(",", "."))
     else:
         st.caption("Gelecek 48 saat için talep verisi bulunamadı.")
 
