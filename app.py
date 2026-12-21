@@ -351,8 +351,37 @@ def model_akilli_tahmin(ptf, hava_df, baslangic, bitis):
         return pd.DataFrame({'ds': pd.date_range(start=baslangic, end=bitis, freq='h'), 'Akilli': np.nan})
 
 
+
+    def talep_ozellik_hazirla():
+    # v2 icin: talep sozlugunu her zaman uret, FAZ 2 siralamasina bagli kalma
+    try:
+        t_df, _ = epias_load_plan(gun=90)
+    except Exception:
+        return {}, 40000.0
+    if t_df is None or len(t_df) == 0:
+        return {}, 40000.0
+    t_oz = t_df.copy()
+    t_oz["ds"] = pd.to_datetime(t_oz["ds"])
+    try:
+        if t_oz["ds"].dt.tz is not None:
+            t_oz["ds"] = t_oz["ds"].dt.tz_convert(TR).dt.tz_localize(None)
+    except Exception:
+        pass
+    t_oz = t_oz.sort_values("ds")
+    t_oz["saat"] = t_oz["ds"].dt.hour
+    t_oz["hafta_sonu"] = t_oz["ds"].dt.weekday >= 5
+    oz = {}
+    for _, r in t_oz.iterrows():
+        gec = t_oz[(t_oz["ds"] < r["ds"] - pd.Timedelta(hours=20)) & (t_oz["saat"] == r["saat"]) & (t_oz["hafta_sonu"] == r["hafta_sonu"])].tail(7)
+        normal = gec["talep_mw"].mean() if len(gec) > 0 else r["talep_mw"]
+        oz[pd.Timestamp(r["ds"])] = (float(r["talep_mw"]), float(r["talep_mw"] - normal))
+    return oz, float(t_df["talep_mw"].mean())
+
 @st.cache_resource
 def model_akilli_v2_egit(ptf, hava_df):
+    global talep_ozellik, talep_ort
+    if 'talep_ozellik' not in globals() or len(talep_ozellik) == 0:
+        talep_ozellik, talep_ort = talep_ozellik_hazirla()
     from sklearn.ensemble import HistGradientBoostingRegressor
     df = ptf.copy()
     df = pd.merge(df, hava_df, on='ds', how='left')
@@ -377,6 +406,10 @@ def model_akilli_v2_egit(ptf, hava_df):
 
 def model_akilli_v2_tahmin(ptf, hava_df, baslangic, bitis):
     try:
+        global talep_ozellik, talep_ort
+    if 'talep_ozellik' not in globals() or len(talep_ozellik) == 0:
+        talep_ozellik, talep_ort = talep_ozellik_hazirla()
+
         model, son_trend, son_veri = model_akilli_v2_egit(ptf, hava_df)
         saatler = pd.date_range(start=baslangic, end=bitis, freq='h')
         rows = []
