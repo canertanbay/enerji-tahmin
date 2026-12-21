@@ -420,11 +420,10 @@ def model_akilli_v2_egit(ptf, hava_df):
     return model, df.tail(1)['trend'].values[0], df.tail(200)
 
 def model_akilli_v2_tahmin(ptf, hava_df, baslangic, bitis):
-    try:
-        global talep_ozellik, talep_ort
+    global talep_ozellik, talep_ort
     if 'talep_ozellik' not in globals() or len(talep_ozellik) == 0:
         talep_ozellik, talep_ort = talep_ozellik_hazirla()
-
+    try:
         model, son_trend, son_veri = model_akilli_v2_egit(ptf, hava_df)
         saatler = pd.date_range(start=baslangic, end=bitis, freq='h')
         rows = []
