@@ -705,11 +705,16 @@ if talep_df is not None and rt_df_arz is not None and len(talep_df) > 0 and len(
         r_df["ds"] = r_df["ds"].dt.tz_convert(TR).dt.tz_localize(None) if r_df["ds"].dt.tz is not None else r_df["ds"]
     birlesik = pd.merge(r_df[["ds", "total"]], t_df[["ds", "talep_mw"]], on="ds", how="inner")
     if len(birlesik) > 0:
-        # Son saat yarim kalmis olabilir, son tamamlanmis saati al: simdiden 1 saat once
-        kesme = pd.Timestamp.now(TR).replace(tzinfo=None) - pd.Timedelta(hours=1)
-        tamam = birlesik[birlesik["ds"] <= kesme]
+        # Son saatler yarim kalmis olabilir, 3 saat geriden al + aykiri degeri at
+        kesme = pd.Timestamp.now(TR).replace(tzinfo=None) - pd.Timedelta(hours=3)
+        tamam = birlesik[birlesik["ds"] <= kesme].copy()
         if len(tamam) == 0:
-            tamam = birlesik
+            tamam = birlesik.copy()
+        tamam["fark_tmp"] = tamam["total"] - tamam["talep_mw"]
+        # -5000'den buyuk acik, veri hatasidir, at
+        tamam = tamam[tamam["fark_tmp"] > -5000]
+        if len(tamam) == 0:
+            tamam = birlesik.copy()
         son = tamam.sort_values("ds").tail(1).iloc[0]
         arz = float(son["total"])
         talep = float(son["talep_mw"])
