@@ -539,8 +539,8 @@ def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik, tablo_goster=True, t
     if tablo_gunluk:
         gunluk = birlesik.copy()
         gunluk['gun'] = gunluk['ds'].dt.date
-        ozet = gunluk.groupby('gun').agg(Gercek=('Gercek', 'mean'), Klasik=('Klasik', 'mean'), Prophet=('Prophet', 'mean'), Akilli=('Akilli', 'mean')).reset_index()
-        for col in ['Klasik','Prophet','Akilli']:
+        ozet = gunluk.groupby('gun').agg(Gercek=('Gercek', 'mean'), Klasik=('Klasik', 'mean'), Prophet=('Prophet', 'mean'), Akilli=('Akilli', 'mean'), Akilli_v2=('Akilli_v2', 'mean')).reset_index()
+        for col in ['Klasik','Prophet','Akilli','Akilli_v2']:
             ozet[f'{col}_Dogruluk'] = ozet.apply(lambda r: dogruluk_hesapla(r[col], r['Gercek']), axis=1)
         ozet['ds'] = pd.to_datetime(ozet['gun'])
         tablo_df = ozet
@@ -556,6 +556,7 @@ def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik, tablo_goster=True, t
             <td style="padding:7px; border-bottom:1px solid #e2e8f0;">{renkli_hucre(r['Klasik'], r['Klasik_Dogruluk'])}</td>
             <td style="padding:7px; border-bottom:1px solid #e2e8f0;">{renkli_hucre(r['Prophet'], r['Prophet_Dogruluk'])}</td>
             <td style="padding:7px; border-bottom:1px solid #e2e8f0;">{renkli_hucre(r['Akilli'], r['Akilli_Dogruluk'])}</td>
+            <td style="padding:7px; border-bottom:1px solid #e2e8f0;">{renkli_hucre(r['Akilli_v2'], r['Akilli_v2_Dogruluk'])}</td>
         </tr>"""
     st.markdown(f"""
     <table style="width:100%; border-collapse:collapse; font-size:14px;">
@@ -565,6 +566,7 @@ def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik, tablo_goster=True, t
     <th style="text-align:left; padding:8px;">Klasik</th>
     <th style="text-align:left; padding:8px;">Prophet</th>
     <th style="text-align:left; padding:8px;">Akıllı</th>
+    <th style="text-align:left; padding:8px;">Akıllı v2</th>
     </tr></thead>
     <tbody>{satirlar}</tbody>
     </table>
@@ -1350,9 +1352,10 @@ def excel_tahmin_uret():
     df_k = model_klasik(ptf, baslangic, bitis)
     df_p = model_prophet_tahmin(ptf, baslangic, bitis)
     df_a = model_akilli_tahmin(ptf, hava_df, baslangic, bitis)
+    df_a2 = model_akilli_v2_tahmin(ptf, hava_df, baslangic, bitis)
     df_tuk_p = model_prophet_tahmin(tuketim_df, baslangic, bitis)
     df_out = pd.DataFrame({'ds': saatler})
-    df_out = df_out.merge(df_k, on='ds', how='left').merge(df_p, on='ds', how='left').merge(df_a, on='ds', how='left')
+    df_out = df_out.merge(df_k, on='ds', how='left').merge(df_p, on='ds', how='left').merge(df_a, on='ds', how='left').merge(df_a2, on='ds', how='left')
     df_out = df_out.merge(df_tuk_p.rename(columns={'Prophet': 'Tahmini_Tuketim'}), on='ds', how='left')
     df_gercek = ptf[['ds', 'y']].rename(columns={'y': 'Gerceklesen_PTF'})
     df_out = df_out.merge(df_gercek, on='ds', how='left')
@@ -1363,16 +1366,18 @@ def excel_tahmin_uret():
     df_out['Klasik_Dogruluk'] = [dogruluk(r['Klasik'], r['Gerceklesen_PTF']) for _, r in df_out.iterrows()]
     df_out['Prophet_Dogruluk'] = [dogruluk(r['Prophet'], r['Gerceklesen_PTF']) for _, r in df_out.iterrows()]
     df_out['Akilli_Dogruluk'] = [dogruluk(r['Akilli'], r['Gerceklesen_PTF']) for _, r in df_out.iterrows()]
+    df_out['Akilli_v2_Dogruluk'] = [dogruluk(r['Akilli_v2'], r['Gerceklesen_PTF']) for _, r in df_out.iterrows()]
     df_out['Tarih'] = df_out['ds'].dt.strftime("%d.%m.%Y")
     df_out['Saat'] = df_out['ds'].dt.strftime("%H:00")
-    df_final = df_out[["Tarih", "Saat", "Gerceklesen_PTF", "Klasik", "Klasik_Dogruluk", "Prophet", "Prophet_Dogruluk", "Akilli", "Akilli_Dogruluk", "Tahmini_Tuketim"]].copy()
-    df_final.columns = ["Tarih", "Saat", "Gerceklesen PTF", "Klasik", "Klasik Dogruluk %", "Prophet", "Prophet Dogruluk %", "Akilli v1", "Akilli Dogruluk %", "Tahmini Tuketim (MWh)"]
-    gunluk = df_out.groupby("Tarih", as_index=False).agg(Gercek=("Gerceklesen_PTF", "mean"), Klasik=("Klasik", "mean"), Prophet=("Prophet", "mean"), Akilli=("Akilli", "mean"), Tuketim=("Tahmini_Tuketim", "sum"))
+    df_final = df_out[["Tarih", "Saat", "Gerceklesen_PTF", "Klasik", "Klasik_Dogruluk", "Prophet", "Prophet_Dogruluk", "Akilli", "Akilli_Dogruluk", "Akilli_v2", "Akilli_v2_Dogruluk", "Tahmini_Tuketim"]].copy()
+    df_final.columns = ["Tarih", "Saat", "Gerceklesen PTF", "Klasik", "Klasik Dogruluk %", "Prophet", "Prophet Dogruluk %", "Akilli v1", "Akilli Dogruluk %", "Akilli v2", "Akilli v2 Dogruluk %", "Tahmini Tuketim (MWh)"]
+    gunluk = df_out.groupby("Tarih", as_index=False).agg(Gercek=("Gerceklesen_PTF", "mean"), Klasik=("Klasik", "mean"), Prophet=("Prophet", "mean"), Akilli=("Akilli", "mean"), Akilli_v2=("Akilli_v2", "mean"), Tuketim=("Tahmini_Tuketim", "sum"))
     gunluk["Klasik_Dogruluk"] = [dogruluk(r["Klasik"], r["Gercek"]) for _, r in gunluk.iterrows()]
     gunluk["Prophet_Dogruluk"] = [dogruluk(r["Prophet"], r["Gercek"]) for _, r in gunluk.iterrows()]
     gunluk["Akilli_Dogruluk"] = [dogruluk(r["Akilli"], r["Gercek"]) for _, r in gunluk.iterrows()]
-    df_gunluk = gunluk[["Tarih", "Gercek", "Klasik", "Klasik_Dogruluk", "Prophet", "Prophet_Dogruluk", "Akilli", "Akilli_Dogruluk", "Tuketim"]].copy()
-    df_gunluk.columns = ["Tarih", "Gerceklesen Ort.", "Klasik Ort.", "Klasik Dogruluk %", "Prophet Ort.", "Prophet Dogruluk %", "Akilli v1 Ort.", "Akilli Dogruluk %", "Tahmini Tuketim Toplam (MWh)"]
+    gunluk["Akilli_v2_Dogruluk"] = [dogruluk(r["Akilli_v2"], r["Gercek"]) for _, r in gunluk.iterrows()]
+    df_gunluk = gunluk[["Tarih", "Gercek", "Klasik", "Klasik_Dogruluk", "Prophet", "Prophet_Dogruluk", "Akilli", "Akilli_Dogruluk", "Akilli_v2", "Akilli_v2_Dogruluk", "Tuketim"]].copy()
+    df_gunluk.columns = ["Tarih", "Gerceklesen Ort.", "Klasik Ort.", "Klasik Dogruluk %", "Prophet Ort.", "Prophet Dogruluk %", "Akilli v1 Ort.", "Akilli Dogruluk %", "Akilli v2 Ort.", "Akilli v2 Dogruluk %", "Tahmini Tuketim Toplam (MWh)"]
     tl_format = '#,##0.00 "₺"'
     mwh_format = '#,##0 " MWh"'
     pct_format = '0.0"%"'
