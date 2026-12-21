@@ -1166,6 +1166,23 @@ def excel_tahmin_uret():
             ws.cell(row=r, column=8).number_format = tl_format
             ws.cell(row=r, column=9).number_format = pct_format
             ws.cell(row=r, column=10).number_format = mwh_format
+            for c in [5, 7, 9]:
+                cell = ws.cell(row=r, column=c)
+                v = cell.value
+                if pd.isna(v):
+                    continue
+                if v >= 95:
+                    cell.fill = PatternFill("solid", fgColor="C6EFCE")
+                    cell.font = Font(bold=True, color="006100")
+                elif v >= 90:
+                    cell.fill = PatternFill("solid", fgColor="FFEB9C")
+                    cell.font = Font(bold=True, color="9C6500")
+                elif v >= 80:
+                    cell.fill = PatternFill("solid", fgColor="FCE4D6")
+                    cell.font = Font(bold=True, color="7B2D0B")
+                else:
+                    cell.fill = PatternFill("solid", fgColor="FFC7CE")
+                    cell.font = Font(bold=True, color="9C0006")
         chart = LineChart()
         chart.title = "10 Gunluk Fiyat - Gerceklesen vs 3 Model (Ayri Ayri)"
         chart.y_axis.title = "TL/MWh"
