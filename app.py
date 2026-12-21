@@ -1133,12 +1133,12 @@ def excel_tahmin_uret():
     df_out['Saat'] = df_out['ds'].dt.strftime("%H:00")
     df_final = df_out[["Tarih", "Saat", "Gerceklesen_PTF", "Klasik", "Klasik_Dogruluk", "Prophet", "Prophet_Dogruluk", "Akilli", "Akilli_Dogruluk", "Tahmini_Tuketim"]].copy()
     df_final.columns = ["Tarih", "Saat", "Gerceklesen PTF", "Klasik", "Klasik Dogruluk %", "Prophet", "Prophet Dogruluk %", "Akilli v1", "Akilli Dogruluk %", "Tahmini Tuketim (MWh)"]
-    gunluk = df_out.groupby("Tarih", as_index=False).agg(Gercek=("Gerceklesen_PTF", "mean"), Klasik=("Klasik", "mean"), Prophet=("Prophet", "mean"), Akilli=("Akilli", "mean"), Tuketim=("Tahmini_Tuketim", "mean"))
+    gunluk = df_out.groupby("Tarih", as_index=False).agg(Gercek=("Gerceklesen_PTF", "mean"), Klasik=("Klasik", "mean"), Prophet=("Prophet", "mean"), Akilli=("Akilli", "mean"), Tuketim=("Tahmini_Tuketim", "sum"))
     gunluk["Klasik_Dogruluk"] = [dogruluk(r["Klasik"], r["Gercek"]) for _, r in gunluk.iterrows()]
     gunluk["Prophet_Dogruluk"] = [dogruluk(r["Prophet"], r["Gercek"]) for _, r in gunluk.iterrows()]
     gunluk["Akilli_Dogruluk"] = [dogruluk(r["Akilli"], r["Gercek"]) for _, r in gunluk.iterrows()]
     df_gunluk = gunluk[["Tarih", "Gercek", "Klasik", "Klasik_Dogruluk", "Prophet", "Prophet_Dogruluk", "Akilli", "Akilli_Dogruluk", "Tuketim"]].copy()
-    df_gunluk.columns = ["Tarih", "Gerceklesen Ort.", "Klasik Ort.", "Klasik Dogruluk %", "Prophet Ort.", "Prophet Dogruluk %", "Akilli v1 Ort.", "Akilli Dogruluk %", "Tahmini Tuketim Ort. (MWh)"]
+    df_gunluk.columns = ["Tarih", "Gerceklesen Ort.", "Klasik Ort.", "Klasik Dogruluk %", "Prophet Ort.", "Prophet Dogruluk %", "Akilli v1 Ort.", "Akilli Dogruluk %", "Tahmini Tuketim Toplam (MWh)"]
     tl_format = '#,##0.00 "₺"'
     mwh_format = '#,##0 " MWh"'
     pct_format = '0.0"%"'
@@ -1213,19 +1213,27 @@ def excel_tahmin_uret():
         chart.series[2].graphicalProperties.line.solidFill = "ED7D31"
         chart.series[3].graphicalProperties.line.solidFill = "548235"
         ws.add_chart(chart, "A3")
-        df_final.to_excel(writer, sheet_name="Saatlik Detay", index=False)
+        
+        df_final.to_excel(writer, sheet_name="Saatlik Detay", index=False, startrow=21)
         ws2 = writer.sheets["Saatlik Detay"]
-        for cell in ws2[1]:
+        ws2["A1"] = "ENERTIKS - Saatlik Detay (240 Saat)"
+        ws2["A1"].font = Font(bold=True, size=13, color="1F4E78")
+        ws2["A2"] = "Siyah = Gerceklesen | Mavi = Klasik | Turuncu = Prophet | Yesil = Akilli v1 - Tuketim tahmini sadece Prophet ile"
+        ws2["A2"].font = Font(italic=True, size=10, color="595959")
+        ws2.merge_cells("A1:J1")
+        ws2.merge_cells("A2:J2")
+        header_row2 = 22
+        for cell in ws2[header_row2]:
             cell.font = Font(bold=True, color="FFFFFF")
             cell.fill = PatternFill("solid", fgColor="1F4E78")
             cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-        ws2.row_dimensions[1].height = 30
-        ws2.freeze_panes = "A2"
-        ws2.auto_filter.ref = f"A1:J{1 + len(df_final)}"
+        ws2.row_dimensions[header_row2].height = 30
+        ws2.freeze_panes = "A23"
+        ws2.auto_filter.ref = f"A{header_row2}:J{header_row2 + len(df_final)}"
         genislik_s = [12, 8, 17, 17, 11, 17, 11, 17, 11, 18]
         for i, w in enumerate(genislik_s, start=1):
             ws2.column_dimensions[get_column_letter(i)].width = w
-        for r in range(2, 2 + len(df_final)):
+        for r in range(23, 23 + len(df_final)):
             ws2.cell(row=r, column=3).number_format = tl_format
             ws2.cell(row=r, column=4).number_format = tl_format
             ws2.cell(row=r, column=5).number_format = pct_format
@@ -1236,6 +1244,26 @@ def excel_tahmin_uret():
             ws2.cell(row=r, column=10).number_format = mwh_format
             for c in [5, 7, 9]:
                 boya_dogruluk(ws2, r, c)
+        chart2 = LineChart()
+        chart2.title = "Saatlik Fiyat - Gerceklesen vs 3 Model (240 Saat)"
+        chart2.y_axis.title = "TL/MWh"
+        chart2.x_axis.title = "Saat"
+        chart2.height = 9
+        chart2.width = 24
+        chart2.style = 2
+        cats2 = Reference(ws2, min_col=1, min_row=header_row2 + 1, max_row=header_row2 + len(df_final))
+        for col in [3, 4, 6, 8]:
+            d = Reference(ws2, min_col=col, min_row=header_row2, max_row=header_row2 + len(df_final))
+            chart2.add_data(d, titles_from_data=True)
+        chart2.set_categories(cats2)
+        chart2.series[0].graphicalProperties.line.solidFill = "000000"
+        chart2.series[0].graphicalProperties.line.width = 28000
+        chart2.series[1].graphicalProperties.line.solidFill = "2E75B6"
+        chart2.series[2].graphicalProperties.line.solidFill = "ED7D31"
+        chart2.series[3].graphicalProperties.line.solidFill = "548235"
+        ws2.add_chart(chart2, "A3")
+
+
     output.seek(0)
     return output.getvalue()
 
