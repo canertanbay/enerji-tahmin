@@ -353,12 +353,27 @@ def model_akilli_tahmin(ptf, hava_df, baslangic, bitis):
 
 
     def talep_ozellik_hazirla():
-    # v2 icin: talep sozlugunu her zaman uret, FAZ 2 siralamasina bagli kalma
+    # v2 icin: FAZ 2 siralamasina bagli kalmadan, kendi basina load-plan ceker
     try:
-        t_df, _ = epias_load_plan(gun=90)
+        from eptr2 import EPTR2
+        email = st.secrets.get("EPIAS_EMAIL", "")
+        password = st.secrets.get("EPIAS_PASSWORD", "")
+        if not email or not password:
+            return {}, 40000.0
+        eptr = EPTR2(username=email, password=password, recycle_tgt=True)
+        bugun = datetime.datetime.now(TR).date()
+        bas = bugun - datetime.timedelta(days=90)
+        bit = bugun + datetime.timedelta(days=2)
+        df_ham = eptr.call("load-plan", start_date=str(bas), end_date=str(bit))
+        if df_ham is None or len(df_ham) == 0:
+            return {}, 40000.0
+        t_df = df_ham.copy()
+        t_df["ds"] = pd.to_datetime(t_df["date"])
+        t_df["talep_mw"] = pd.to_numeric(t_df["lep"], errors="coerce")
+        t_df = t_df[["ds", "talep_mw"]].dropna().sort_values("ds")
     except Exception:
         return {}, 40000.0
-    if t_df is None or len(t_df) == 0:
+    if len(t_df) == 0:
         return {}, 40000.0
     t_oz = t_df.copy()
     t_oz["ds"] = pd.to_datetime(t_oz["ds"])
