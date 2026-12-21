@@ -1173,9 +1173,10 @@ def excel_tahmin_uret():
         chart.height = 9
         chart.width = 24
         chart.style = 2
-        data = Reference(ws, min_col=3, min_row=header_row, max_row=header_row + len(df_final))
         cats = Reference(ws, min_col=1, min_row=header_row + 1, max_row=header_row + len(df_final))
-        chart.add_data(data, titles_from_data=True)
+        for col in [3, 4, 6, 8]:
+            d = Reference(ws, min_col=col, min_row=header_row, max_row=header_row + len(df_final))
+            chart.add_data(d, titles_from_data=True)
         chart.set_categories(cats)
         chart.series[0].graphicalProperties.line.solidFill = "000000"
         chart.series[0].graphicalProperties.line.width = 28000
