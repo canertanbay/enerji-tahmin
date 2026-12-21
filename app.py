@@ -370,9 +370,7 @@ def model_akilli_tahmin(ptf, hava_df, baslangic, bitis):
         st.warning(f"Akilli model calismadi: {e}")
         return pd.DataFrame({'ds': pd.date_range(start=baslangic, end=bitis, freq='h'), 'Akilli': np.nan})
 
-    def excel_tahmin_uret():
-    bugun = pd.Timestamp(simdi.date())
-    baslangic = bugun - pd.Timedelta(days=3)
+    
     bitis = bugun + pd.Timedelta(days=6) + pd.Timedelta(hours=23)
     saatler = pd.date_range(start=baslangic, end=bitis, freq='h')
     df_k = model_klasik(ptf, baslangic, bitis)
@@ -1164,3 +1162,7 @@ try:
         log_satir.to_csv(log_dosyasi, index=False)
 except Exception as e:
     pass
+
+def excel_tahmin_uret():
+    bugun = pd.Timestamp(simdi.date())
+    baslangic = bugun - pd.Timedelta(days=3)
