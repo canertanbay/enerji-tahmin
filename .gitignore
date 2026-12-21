@@ -12,3 +12,4 @@ bol.py
 bol2.py
 bol3.py
 *.pyc
+.streamlit/secrets.toml
