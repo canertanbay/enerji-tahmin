@@ -353,44 +353,44 @@ def model_akilli_tahmin(ptf, hava_df, baslangic, bitis):
 
 
     def talep_ozellik_hazirla():
-        # v2 icin: FAZ 2 siralamasina bagli kalmadan, kendi basina load-plan ceker
-        try:
-            from eptr2 import EPTR2
-            email = st.secrets.get("EPIAS_EMAIL", "")
-            password = st.secrets.get("EPIAS_PASSWORD", "")
-            if not email or not password:
+            # v2 icin: FAZ 2 siralamasina bagli kalmadan, kendi basina load-plan ceker
+            try:
+                from eptr2 import EPTR2
+                email = st.secrets.get("EPIAS_EMAIL", "")
+                password = st.secrets.get("EPIAS_PASSWORD", "")
+                if not email or not password:
+                    return {}, 40000.0
+                eptr = EPTR2(username=email, password=password, recycle_tgt=True)
+                bugun = datetime.datetime.now(TR).date()
+                bas = bugun - datetime.timedelta(days=90)
+                bit = bugun + datetime.timedelta(days=2)
+                df_ham = eptr.call("load-plan", start_date=str(bas), end_date=str(bit))
+                if df_ham is None or len(df_ham) == 0:
+                    return {}, 40000.0
+                t_df = df_ham.copy()
+                t_df["ds"] = pd.to_datetime(t_df["date"])
+                t_df["talep_mw"] = pd.to_numeric(t_df["lep"], errors="coerce")
+                t_df = t_df[["ds", "talep_mw"]].dropna().sort_values("ds")
+            except Exception:
                 return {}, 40000.0
-            eptr = EPTR2(username=email, password=password, recycle_tgt=True)
-            bugun = datetime.datetime.now(TR).date()
-            bas = bugun - datetime.timedelta(days=90)
-            bit = bugun + datetime.timedelta(days=2)
-            df_ham = eptr.call("load-plan", start_date=str(bas), end_date=str(bit))
-            if df_ham is None or len(df_ham) == 0:
+            if len(t_df) == 0:
                 return {}, 40000.0
-            t_df = df_ham.copy()
-            t_df["ds"] = pd.to_datetime(t_df["date"])
-            t_df["talep_mw"] = pd.to_numeric(t_df["lep"], errors="coerce")
-            t_df = t_df[["ds", "talep_mw"]].dropna().sort_values("ds")
-        except Exception:
-            return {}, 40000.0
-        if len(t_df) == 0:
-            return {}, 40000.0
-        t_oz = t_df.copy()
-        t_oz["ds"] = pd.to_datetime(t_oz["ds"])
-        try:
-            if t_oz["ds"].dt.tz is not None:
-                t_oz["ds"] = t_oz["ds"].dt.tz_convert(TR).dt.tz_localize(None)
-        except Exception:
-            pass
-        t_oz = t_oz.sort_values("ds")
-        t_oz["saat"] = t_oz["ds"].dt.hour
-        t_oz["hafta_sonu"] = t_oz["ds"].dt.weekday >= 5
-        oz = {}
-        for _, r in t_oz.iterrows():
-            gec = t_oz[(t_oz["ds"] < r["ds"] - pd.Timedelta(hours=20)) & (t_oz["saat"] == r["saat"]) & (t_oz["hafta_sonu"] == r["hafta_sonu"])].tail(7)
-            normal = gec["talep_mw"].mean() if len(gec) > 0 else r["talep_mw"]
-            oz[pd.Timestamp(r["ds"])] = (float(r["talep_mw"]), float(r["talep_mw"] - normal))
-        return oz, float(t_df["talep_mw"].mean())
+            t_oz = t_df.copy()
+            t_oz["ds"] = pd.to_datetime(t_oz["ds"])
+            try:
+                if t_oz["ds"].dt.tz is not None:
+                    t_oz["ds"] = t_oz["ds"].dt.tz_convert(TR).dt.tz_localize(None)
+            except Exception:
+                pass
+            t_oz = t_oz.sort_values("ds")
+            t_oz["saat"] = t_oz["ds"].dt.hour
+            t_oz["hafta_sonu"] = t_oz["ds"].dt.weekday >= 5
+            oz = {}
+            for _, r in t_oz.iterrows():
+                gec = t_oz[(t_oz["ds"] < r["ds"] - pd.Timedelta(hours=20)) & (t_oz["saat"] == r["saat"]) & (t_oz["hafta_sonu"] == r["hafta_sonu"])].tail(7)
+                normal = gec["talep_mw"].mean() if len(gec) > 0 else r["talep_mw"]
+                oz[pd.Timestamp(r["ds"])] = (float(r["talep_mw"]), float(r["talep_mw"] - normal))
+            return oz, float(t_df["talep_mw"].mean())
 
 @st.cache_resource
 def model_akilli_v2_egit(ptf, hava_df):
