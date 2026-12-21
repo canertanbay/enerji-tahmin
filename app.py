@@ -705,7 +705,12 @@ if talep_df is not None and rt_df_arz is not None and len(talep_df) > 0 and len(
         r_df["ds"] = r_df["ds"].dt.tz_convert(TR).dt.tz_localize(None) if r_df["ds"].dt.tz is not None else r_df["ds"]
     birlesik = pd.merge(r_df[["ds", "total"]], t_df[["ds", "talep_mw"]], on="ds", how="inner")
     if len(birlesik) > 0:
-        son = birlesik.sort_values("ds").tail(1).iloc[0]
+        # Son saat yarim kalmis olabilir, son tamamlanmis saati al: simdiden 1 saat once
+        kesme = pd.Timestamp.now(TR).replace(tzinfo=None) - pd.Timedelta(hours=1)
+        tamam = birlesik[birlesik["ds"] <= kesme]
+        if len(tamam) == 0:
+            tamam = birlesik
+        son = tamam.sort_values("ds").tail(1).iloc[0]
         arz = float(son["total"])
         talep = float(son["talep_mw"])
         fark = arz - talep
@@ -717,14 +722,6 @@ if talep_df is not None and rt_df_arz is not None and len(talep_df) > 0 and len(
     else:
         st.markdown(f'<div class="enertiks-kutu kutu-uyari">Denge ({saat_str}): Arz {arz:,.0f} MW - Talep {talep:,.0f} MW = {fark:,.0f} MW ACIK var</div>'.replace(",", "."), unsafe_allow_html=True)
 
-
-        # --- GECICI TEŞHİS: Son 24 saat Arz vs Talep ---
-if len(birlesik) > 0:
-    teshis = birlesik.sort_values("ds").tail(24).copy()
-    teshis["Fark"] = teshis["total"] - teshis["talep_mw"]
-    teshis["ds"] = teshis["ds"].dt.strftime("%d.%m %H:00")
-    st.markdown("#### Teşhis - Son 24 Saat (Geçici)")
-    st.dataframe(teshis[["ds", "total", "talep_mw", "Fark"]], use_container_width=True, hide_index=True)
 
 
 st.markdown("#### Canli Uretim - Kaynak Bazli")
