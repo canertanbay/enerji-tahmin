@@ -1133,16 +1133,46 @@ def excel_tahmin_uret():
     df_out['Saat'] = df_out['ds'].dt.strftime("%H:00")
     df_final = df_out[["Tarih", "Saat", "Gerceklesen_PTF", "Klasik", "Klasik_Dogruluk", "Prophet", "Prophet_Dogruluk", "Akilli", "Akilli_Dogruluk", "Tahmini_Tuketim"]].copy()
     df_final.columns = ["Tarih", "Saat", "Gerceklesen PTF", "Klasik", "Klasik Dogruluk %", "Prophet", "Prophet Dogruluk %", "Akilli v1", "Akilli Dogruluk %", "Tahmini Tuketim (MWh)"]
+    gunluk = df_out.groupby("Tarih", as_index=False).agg(Gercek=("Gerceklesen_PTF", "mean"), Klasik=("Klasik", "mean"), Prophet=("Prophet", "mean"), Akilli=("Akilli", "mean"), Tuketim=("Tahmini_Tuketim", "mean"))
+    gunluk["Klasik_Dogruluk"] = [dogruluk(r["Klasik"], r["Gercek"]) for _, r in gunluk.iterrows()]
+    gunluk["Prophet_Dogruluk"] = [dogruluk(r["Prophet"], r["Gercek"]) for _, r in gunluk.iterrows()]
+    gunluk["Akilli_Dogruluk"] = [dogruluk(r["Akilli"], r["Gercek"]) for _, r in gunluk.iterrows()]
+    df_gunluk = gunluk[["Tarih", "Gercek", "Klasik", "Klasik_Dogruluk", "Prophet", "Prophet_Dogruluk", "Akilli", "Akilli_Dogruluk", "Tuketim"]].copy()
+    df_gunluk.columns = ["Tarih", "Gerceklesen Ort.", "Klasik Ort.", "Klasik Dogruluk %", "Prophet Ort.", "Prophet Dogruluk %", "Akilli v1 Ort.", "Akilli Dogruluk %", "Tahmini Tuketim Ort. (MWh)"]
+    tl_format = '#,##0.00 "₺"'
+    mwh_format = '#,##0 " MWh"'
+    pct_format = '0.0"%"'
+    def boya_dogruluk(ws, row, col):
+        cell = ws.cell(row=row, column=col)
+        v = cell.value
+        if v is None or (isinstance(v, float) and pd.isna(v)):
+            return
+        try:
+            v = float(str(v).replace("%", "").replace(",", ".").strip())
+        except:
+            return
+        if v >= 95:
+            cell.fill = PatternFill("solid", fgColor="C6EFCE")
+            cell.font = Font(bold=True, color="006100")
+        elif v >= 90:
+            cell.fill = PatternFill("solid", fgColor="FFEB9C")
+            cell.font = Font(bold=True, color="9C6500")
+        elif v >= 80:
+            cell.fill = PatternFill("solid", fgColor="FCE4D6")
+            cell.font = Font(bold=True, color="7B2D0B")
+        else:
+            cell.fill = PatternFill("solid", fgColor="FFC7CE")
+            cell.font = Font(bold=True, color="9C0006")
     output = io.BytesIO()
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
-        df_final.to_excel(writer, sheet_name="Tahmin", index=False, startrow=21)
-        ws = writer.sheets["Tahmin"]
-        ws["A1"] = "ENERTIKS - 10 Gunluk Fiyat Tahmini (Onceki 3 Gun + Bugun + Gelecek 6 Gun)"
+        df_gunluk.to_excel(writer, sheet_name="Gunluk Ozet", index=False, startrow=21)
+        ws = writer.sheets["Gunluk Ozet"]
+        ws["A1"] = "ENERTIKS - 10 Gunluk Fiyat Tahmini - Gunluk Ozet"
         ws["A1"].font = Font(bold=True, size=13, color="1F4E78")
-        ws["A2"] = "Siyah = Gerceklesen | Mavi = Klasik | Turuncu = Prophet | Yesil = Akilli v1 - Ortalama grafikte yok, 3 model ayri ayri"
+        ws["A2"] = "Siyah = Gerceklesen | Mavi = Klasik | Turuncu = Prophet | Yesil = Akilli v1 - Detay icin 2. sayfa: Saatlik Detay"
         ws["A2"].font = Font(italic=True, size=10, color="595959")
-        ws.merge_cells("A1:J1")
-        ws.merge_cells("A2:J2")
+        ws.merge_cells("A1:I1")
+        ws.merge_cells("A2:I2")
         header_row = 22
         for cell in ws[header_row]:
             cell.font = Font(bold=True, color="FFFFFF")
@@ -1150,53 +1180,31 @@ def excel_tahmin_uret():
             cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         ws.row_dimensions[header_row].height = 30
         ws.freeze_panes = "A23"
-        ws.auto_filter.ref = f"A{header_row}:J{header_row + len(df_final)}"
-        genislik = [12, 8, 17, 17, 11, 17, 11, 17, 11, 18]
-        for i, w in enumerate(genislik, start=1):
+        ws.auto_filter.ref = f"A{header_row}:I{header_row + len(df_gunluk)}"
+        genislik_g = [12, 17, 17, 11, 17, 11, 17, 11, 20]
+        for i, w in enumerate(genislik_g, start=1):
             ws.column_dimensions[get_column_letter(i)].width = w
-        tl_format = '#,##0.00 "₺"'
-        mwh_format = '#,##0 " MWh"'
-        pct_format = '0.0"%"'
-        for r in range(23, 23 + len(df_final)):
+        for r in range(23, 23 + len(df_gunluk)):
+            ws.cell(row=r, column=2).number_format = tl_format
             ws.cell(row=r, column=3).number_format = tl_format
-            ws.cell(row=r, column=4).number_format = tl_format
-            ws.cell(row=r, column=5).number_format = pct_format
-            ws.cell(row=r, column=6).number_format = tl_format
-            ws.cell(row=r, column=7).number_format = pct_format
-            ws.cell(row=r, column=8).number_format = tl_format
-            ws.cell(row=r, column=9).number_format = pct_format
-            ws.cell(row=r, column=10).number_format = mwh_format
-            for c in [5, 7, 9]:
-                cell = ws.cell(row=r, column=c)
-                v = cell.value
-                if v is None or (isinstance(v, float) and pd.isna(v)):
-                    continue
-                try:
-                    v = float(str(v).replace("%", "").replace(",", ".").strip())
-                except:
-                    continue
-                if v >= 95:
-                    cell.fill = PatternFill("solid", fgColor="C6EFCE")
-                    cell.font = Font(bold=True, color="006100")
-                elif v >= 90:
-                    cell.fill = PatternFill("solid", fgColor="FFEB9C")
-                    cell.font = Font(bold=True, color="9C6500")
-                elif v >= 80:
-                    cell.fill = PatternFill("solid", fgColor="FCE4D6")
-                    cell.font = Font(bold=True, color="7B2D0B")
-                else:
-                    cell.fill = PatternFill("solid", fgColor="FFC7CE")
-                    cell.font = Font(bold=True, color="9C0006")
+            ws.cell(row=r, column=4).number_format = pct_format
+            ws.cell(row=r, column=5).number_format = tl_format
+            ws.cell(row=r, column=6).number_format = pct_format
+            ws.cell(row=r, column=7).number_format = tl_format
+            ws.cell(row=r, column=8).number_format = pct_format
+            ws.cell(row=r, column=9).number_format = mwh_format
+            for c in [4, 6, 8]:
+                boya_dogruluk(ws, r, c)
         chart = LineChart()
-        chart.title = "10 Gunluk Fiyat - Gerceklesen vs 3 Model (Ayri Ayri)"
+        chart.title = "Gunluk Ortalama Fiyat - Gerceklesen vs 3 Model"
         chart.y_axis.title = "TL/MWh"
-        chart.x_axis.title = "Saat"
+        chart.x_axis.title = "Gun"
         chart.height = 9
         chart.width = 24
         chart.style = 2
-        cats = Reference(ws, min_col=1, min_row=header_row + 1, max_row=header_row + len(df_final))
-        for col in [3, 4, 6, 8]:
-            d = Reference(ws, min_col=col, min_row=header_row, max_row=header_row + len(df_final))
+        cats = Reference(ws, min_col=1, min_row=header_row + 1, max_row=header_row + len(df_gunluk))
+        for col in [2, 3, 5, 7]:
+            d = Reference(ws, min_col=col, min_row=header_row, max_row=header_row + len(df_gunluk))
             chart.add_data(d, titles_from_data=True)
         chart.set_categories(cats)
         chart.series[0].graphicalProperties.line.solidFill = "000000"
@@ -1205,6 +1213,29 @@ def excel_tahmin_uret():
         chart.series[2].graphicalProperties.line.solidFill = "ED7D31"
         chart.series[3].graphicalProperties.line.solidFill = "548235"
         ws.add_chart(chart, "A3")
+        df_final.to_excel(writer, sheet_name="Saatlik Detay", index=False)
+        ws2 = writer.sheets["Saatlik Detay"]
+        for cell in ws2[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="1F4E78")
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        ws2.row_dimensions[1].height = 30
+        ws2.freeze_panes = "A2"
+        ws2.auto_filter.ref = f"A1:J{1 + len(df_final)}"
+        genislik_s = [12, 8, 17, 17, 11, 17, 11, 17, 11, 18]
+        for i, w in enumerate(genislik_s, start=1):
+            ws2.column_dimensions[get_column_letter(i)].width = w
+        for r in range(2, 2 + len(df_final)):
+            ws2.cell(row=r, column=3).number_format = tl_format
+            ws2.cell(row=r, column=4).number_format = tl_format
+            ws2.cell(row=r, column=5).number_format = pct_format
+            ws2.cell(row=r, column=6).number_format = tl_format
+            ws2.cell(row=r, column=7).number_format = pct_format
+            ws2.cell(row=r, column=8).number_format = tl_format
+            ws2.cell(row=r, column=9).number_format = pct_format
+            ws2.cell(row=r, column=10).number_format = mwh_format
+            for c in [5, 7, 9]:
+                boya_dogruluk(ws2, r, c)
     output.seek(0)
     return output.getvalue()
 
