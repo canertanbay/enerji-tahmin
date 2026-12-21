@@ -664,6 +664,59 @@ def epias_rt_gen_arz(gun=2):
 rt_df_arz, rt_mesaj_arz = epias_rt_gen_arz()
 st.caption(f"Veri kaynagi: EPIAS rt-gen | {rt_mesaj_arz}")
 
+# ============================================================
+# FAZ 2 - TALEP (load-plan) + ARZ-TALEP DENGESI
+# ============================================================
+@st.cache_data(ttl=900)
+def epias_load_plan(gun=2):
+    try:
+        from eptr2 import EPTR2
+        email = st.secrets.get("EPIAS_EMAIL", "")
+        password = st.secrets.get("EPIAS_PASSWORD", "")
+        if not email or not password:
+            return None, "Secrets bulunamadi"
+        eptr = EPTR2(username=email, password=password, recycle_tgt=True)
+        bugun = datetime.datetime.now(TR).date()
+        bas = bugun - datetime.timedelta(days=gun)
+        bit = bugun + datetime.timedelta(days=2)
+        df = eptr.call("load-plan", start_date=str(bas), end_date=str(bit))
+        if df is None or len(df) == 0:
+            return None, "load-plan bos dondu"
+        df["ds"] = pd.to_datetime(df["date"])
+        df["talep_mw"] = pd.to_numeric(df["lep"], errors="coerce")
+        df = df[["ds", "talep_mw"]].dropna().sort_values("ds")
+        return df, f"load-plan: {len(df)} saat"
+    except Exception as e:
+        return None, f"load-plan cekilemedi: {e}"
+
+talep_df, talep_mesaj = epias_load_plan()
+st.caption(f"Talep kaynagi: EPIAS load-plan | {talep_mesaj}")
+
+
+# --- Arz-Talep Dengesi - Ayni saat karsilastirmasi ---
+if talep_df is not None and rt_df_arz is not None and len(talep_df) > 0 and len(rt_df_arz) > 0:
+    # Saatleri esitle: ikisi de TR, tz'siz
+    t_df = talep_df.copy()
+    t_df["ds"] = pd.to_datetime(t_df["ds"]).dt.tz_convert(TR).dt.tz_localize(None) if pd.to_datetime(t_df["ds"]).dt.tz is not None else pd.to_datetime(t_df["ds"])
+    r_df = rt_df_arz.copy()
+    # rt-gen'de tarih kolonu 'date' ise
+    if "date" in r_df.columns:
+        r_df["ds"] = pd.to_datetime(r_df["date"])
+        r_df["ds"] = r_df["ds"].dt.tz_convert(TR).dt.tz_localize(None) if r_df["ds"].dt.tz is not None else r_df["ds"]
+    birlesik = pd.merge(r_df[["ds", "total"]], t_df[["ds", "talep_mw"]], on="ds", how="inner")
+    if len(birlesik) > 0:
+        son = birlesik.sort_values("ds").tail(1).iloc[0]
+        arz = float(son["total"])
+        talep = float(son["talep_mw"])
+        fark = arz - talep
+        saat_str = pd.to_datetime(son["ds"]).strftime("%d.%m.%Y %H:00")
+    else:
+        arz, talep, fark, saat_str = 0, 0, 0, "-"
+    if fark >= 0:
+        st.markdown(f'<div class="enertiks-kutu kutu-basarili">Denge ({saat_str}): Arz {arz:,.0f} MW - Talep {talep:,.0f} MW = +{fark:,.0f} MW FAZLA var</div>'.replace(",", "."), unsafe_allow_html=True)
+    else:
+        st.markdown(f'<div class="enertiks-kutu kutu-uyari">Denge ({saat_str}): Arz {arz:,.0f} MW - Talep {talep:,.0f} MW = {fark:,.0f} MW ACIK var</div>'.replace(",", "."), unsafe_allow_html=True)
+
 st.markdown("#### Canli Uretim - Kaynak Bazli")
 
 # --- Basliklari Turkcelestir ---
