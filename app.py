@@ -371,7 +371,6 @@ def model_akilli_tahmin(ptf, hava_df, baslangic, bitis):
         return pd.DataFrame({'ds': pd.date_range(start=baslangic, end=bitis, freq='h'), 'Akilli': np.nan})
 
     def excel_tahmin_uret():
-    """Onceki 3 gun + Bugun + Gelecek 6 gun = 10 gun / 240 saat"""
     bugun = pd.Timestamp(simdi.date())
     baslangic = bugun - pd.Timedelta(days=3)
     bitis = bugun + pd.Timedelta(days=6) + pd.Timedelta(hours=23)
