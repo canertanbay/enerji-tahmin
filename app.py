@@ -754,7 +754,7 @@ if talep_df is not None and len(talep_df) > 0:
         # En yuksek / en dusuk saati soyleyelim
         en_yuksek = gelecek.loc[gelecek["talep_mw"].idxmax()]
         en_dusuk = gelecek.loc[gelecek["talep_mw"].idxmin()]
-                st.caption(f"96 saatte en yüksek talep: {en_yuksek['talep_mw']:,.0f} MW ({pd.to_datetime(en_yuksek['ds']).strftime('%d.%m %H:00')}) | En düşük: {en_dusuk['talep_mw']:,.0f} MW ({pd.to_datetime(en_dusuk['ds']).strftime('%d.%m %H:00')})".replace(",", "."))
+        st.caption(f"96 saatte en yüksek talep: {en_yuksek['talep_mw']:,.0f} MW ({pd.to_datetime(en_yuksek['ds']).strftime('%d.%m %H:00')}) | En düşük: {en_dusuk['talep_mw']:,.0f} MW ({pd.to_datetime(en_dusuk['ds']).strftime('%d.%m %H:00')})".replace(",", "."))
     else:
         st.caption("Gelecek 48 saat için talep verisi bulunamadı.")
 
