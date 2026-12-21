@@ -350,6 +350,59 @@ def model_akilli_tahmin(ptf, hava_df, baslangic, bitis):
         st.warning(f"Akilli model calismadi: {e}")
         return pd.DataFrame({'ds': pd.date_range(start=baslangic, end=bitis, freq='h'), 'Akilli': np.nan})
 
+
+@st.cache_resource
+def model_akilli_v2_egit(ptf, hava_df):
+    from sklearn.ensemble import HistGradientBoostingRegressor
+    df = ptf.copy()
+    df = pd.merge(df, hava_df, on='ds', how='left')
+    df['sicaklik'] = df['sicaklik'].fillna(df['sicaklik'].mean())
+    df['ruzgar'] = df['ruzgar'].fillna(df['ruzgar'].mean())
+    df['yagis'] = df['yagis'].fillna(0)
+    df['saat'] = df['ds'].dt.hour
+    df['gun_hafta'] = df['ds'].dt.dayofweek
+    df['gun_yil'] = df['ds'].dt.dayofyear
+    df['trend'] = np.arange(len(df))
+    df['lag24'] = df['y'].shift(24)
+    df['lag168'] = df['y'].shift(168)
+    # v2 farki: talep
+    df["talep_mw"] = df["ds"].map(lambda x: talep_ozellik.get(pd.Timestamp(x), (talep_ort, 0.0))[0])
+    df["talep_anomali"] = df["ds"].map(lambda x: talep_ozellik.get(pd.Timestamp(x), (talep_ort, 0.0))[1])
+    df = df.dropna()
+    X = df[['saat','gun_hafta','gun_yil','trend','sicaklik','ruzgar','yagis','lag24','lag168','talep_mw','talep_anomali']]
+    y = df['y']
+    model = HistGradientBoostingRegressor(max_iter=200, learning_rate=0.08, max_depth=6, random_state=42)
+    model.fit(X, y)
+    return model, df.tail(1)['trend'].values[0], df.tail(200)
+
+def model_akilli_v2_tahmin(ptf, hava_df, baslangic, bitis):
+    try:
+        model, son_trend, son_veri = model_akilli_v2_egit(ptf, hava_df)
+        saatler = pd.date_range(start=baslangic, end=bitis, freq='h')
+        rows = []
+        gecmis_y = ptf.set_index('ds')['y'].to_dict()
+        tahmin_sozluk = {}
+        for i, ts in enumerate(saatler):
+            h = hava_df[hava_df['ds'] == ts]
+            if len(h) > 0:
+                sic, ruz, yag = h.iloc[0]['sicaklik'], h.iloc[0]['ruzgar'], h.iloc[0]['yagis']
+            else:
+                sic, ruz, yag = 10, 10, 0
+            lag24_ts = ts - pd.Timedelta(hours=24)
+            lag168_ts = ts - pd.Timedelta(hours=168)
+            lag24 = tahmin_sozluk.get(lag24_ts, gecmis_y.get(lag24_ts, ptf['y'].mean()))
+            lag168 = tahmin_sozluk.get(lag168_ts, gecmis_y.get(lag168_ts, ptf['y'].mean()))
+            trend = son_trend + i + 1
+            t_mw, t_anom = talep_ozellik.get(pd.Timestamp(ts), (talep_ort, 0.0))
+            X = pd.DataFrame([{'saat': ts.hour, 'gun_hafta': ts.dayofweek, 'gun_yil': ts.dayofyear, 'trend': trend, 'sicaklik': sic, 'ruzgar': ruz, 'yagis': yag, 'lag24': lag24, 'lag168': lag168, 'talep_mw': t_mw, 'talep_anomali': t_anom}])
+            pred = float(model.predict(X)[0])
+            tahmin_sozluk[ts] = pred
+            rows.append(pred)
+        return pd.DataFrame({'ds': saatler, 'Akilli_v2': rows})
+    except Exception as e:
+        st.warning(f"Akilli v2 calismadi: {e}")
+        return pd.DataFrame({'ds': pd.date_range(start=baslangic, end=bitis, freq='h'), 'Akilli_v2': np.nan})
+
     
 st.markdown(f"### Bugunku Oneri - {hedef_str} Icin")
 st.caption(f"Gun dongumuz 13:00. Su an {simdi.strftime('%H:%M')}. {hedef_aciklama}")
@@ -360,7 +413,8 @@ if ptf is not None:
         df_k = model_klasik(ptf, hedef_bas, hedef_bitis)
         df_p = model_prophet_tahmin(ptf, hedef_bas, hedef_bitis)
         df_a = model_akilli_tahmin(ptf, hava_df, hedef_bas, hedef_bitis)
-        hedef_all = df_k.merge(df_p, on='ds').merge(df_a, on='ds')
+        df_a2 = model_akilli_v2_tahmin(ptf, hava_df, hedef_bas, hedef_bitis)
+        hedef_all = df_k.merge(df_p, on='ds').merge(df_a, on='ds').merge(df_a2, on='ds')
         hedef_all['Ortalama'] = hedef_all[['Klasik','Prophet','Akilli']].mean(axis=1)
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Klasik Model", tl(hedef_all['Klasik'].mean()))
@@ -387,7 +441,8 @@ def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik, tablo_goster=True, t
         df_k = model_klasik(ptf, baslangic, bitis)
         df_p = model_prophet_tahmin(ptf, baslangic, bitis)
         df_a = model_akilli_tahmin(ptf, hava_df, baslangic, bitis)
-    birlesik = gercek.merge(df_k, on='ds', how='outer').merge(df_p, on='ds', how='outer').merge(df_a, on='ds', how='outer').sort_values('ds')
+        df_a2 = model_akilli_v2_tahmin(ptf, hava_df, baslangic, bitis)
+    birlesik = gercek.merge(df_k, on='ds', how='outer').merge(df_p, on='ds', how='outer').merge(df_a, on='ds', how='outer').sort_values('ds').merge(df_a2, on='ds', how='outer')
     birlesik.loc[birlesik['ds'] > ptf['ds'].max(), 'Gercek'] = np.nan
     for col in ['Klasik','Prophet','Akilli']:
         birlesik[f'{col}_Dogruluk'] = birlesik.apply(lambda r: dogruluk_hesapla(r[col], r['Gercek']), axis=1)
@@ -668,7 +723,7 @@ st.caption(f"Veri kaynagi: EPIAS rt-gen | {rt_mesaj_arz}")
 # FAZ 2 - TALEP (load-plan) + ARZ-TALEP DENGESI
 # ============================================================
 @st.cache_data(ttl=900)
-def epias_load_plan(gun=14):
+def epias_load_plan(gun=90):
     try:
         from eptr2 import EPTR2
         email = st.secrets.get("EPIAS_EMAIL", "")
@@ -736,6 +791,22 @@ if talep_df is not None and rt_df_arz is not None and len(talep_df) > 0 and len(
     else:
         st.markdown(f'<div class="enertiks-kutu kutu-uyari">Denge ({saat_str}): Ham fark {fark:,.0f} MW | Bu saate gore normalden {-anomali:,.0f} MW daha DAR</div>'.replace(",", "."), unsafe_allow_html=True)
 
+
+# --- Akilli v2 icin talep ozellikleri ---
+# talep_df: ds, talep_mw var. Her saat icin: talep + ayni saatin 7 gunluk ortalamasina gore anomali
+talep_ozellik = {}
+if talep_df is not None and len(talep_df) > 0:
+    t_oz = talep_df.copy()
+    t_oz["ds"] = pd.to_datetime(t_oz["ds"]).dt.tz_localize(None) if t_oz["ds"].dt.tz is not None else pd.to_datetime(t_oz["ds"])
+    t_oz = t_oz.sort_values("ds")
+    t_oz["saat"] = t_oz["ds"].dt.hour
+    t_oz["hafta_sonu"] = t_oz["ds"].dt.weekday >= 5
+    # Her satir icin: gecmis 7 gun, ayni saat, ayni gun tipi ortalamasi
+    for _, r in t_oz.iterrows():
+        gec = t_oz[(t_oz["ds"] < r["ds"] - pd.Timedelta(hours=20)) & (t_oz["saat"] == r["saat"]) & (t_oz["hafta_sonu"] == r["hafta_sonu"])].tail(7)
+        normal = gec["talep_mw"].mean() if len(gec) > 0 else r["talep_mw"]
+        talep_ozellik[pd.Timestamp(r["ds"])] = (float(r["talep_mw"]), float(r["talep_mw"] - normal))
+talep_ort = float(talep_df["talep_mw"].mean()) if talep_df is not None and len(talep_df) > 0 else 40000.0
 
 # --- Talep Grafiği: Gelecek 48 Saat ---
 if talep_df is not None and len(talep_df) > 0:
