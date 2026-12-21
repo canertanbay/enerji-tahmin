@@ -1410,8 +1410,8 @@ def excel_tahmin_uret():
         ws["A1"].font = Font(bold=True, size=13, color="1F4E78")
         ws["A2"] = "Siyah = Gerceklesen | Mavi = Klasik | Turuncu = Prophet | Yesil = Akilli v1 - Detay icin 2. sayfa: Saatlik Detay"
         ws["A2"].font = Font(italic=True, size=10, color="595959")
-        ws.merge_cells("A1:I1")
-        ws.merge_cells("A2:I2")
+        ws.merge_cells("A1:K1")
+        ws.merge_cells("A2:K2")
         header_row = 22
         for cell in ws[header_row]:
             cell.font = Font(bold=True, color="FFFFFF")
@@ -1419,8 +1419,8 @@ def excel_tahmin_uret():
             cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         ws.row_dimensions[header_row].height = 30
         ws.freeze_panes = "A23"
-        ws.auto_filter.ref = f"A{header_row}:I{header_row + len(df_gunluk)}"
-        genislik_g = [12, 17, 17, 11, 17, 11, 17, 11, 20]
+        ws.auto_filter.ref = f"A{header_row}:K{header_row + len(df_gunluk)}"
+        genislik_g = [12, 17, 17, 11, 17, 11, 17, 11, 17, 11, 20]
         for i, w in enumerate(genislik_g, start=1):
             ws.column_dimensions[get_column_letter(i)].width = w
         for r in range(23, 23 + len(df_gunluk)):
@@ -1431,8 +1431,10 @@ def excel_tahmin_uret():
             ws.cell(row=r, column=6).number_format = pct_format
             ws.cell(row=r, column=7).number_format = tl_format
             ws.cell(row=r, column=8).number_format = pct_format
-            ws.cell(row=r, column=9).number_format = mwh_format
-            for c in [4, 6, 8]:
+            ws.cell(row=r, column=9).number_format = tl_format
+            ws.cell(row=r, column=10).number_format = pct_format
+            ws.cell(row=r, column=11).number_format = mwh_format
+            for c in [4, 6, 8, 10]:
                 boya_dogruluk(ws, r, c)
         chart = LineChart()
         chart.title = "Gunluk Ortalama Fiyat - Gerceklesen vs 3 Model"
@@ -1442,7 +1444,7 @@ def excel_tahmin_uret():
         chart.width = 24
         chart.style = 2
         cats = Reference(ws, min_col=1, min_row=header_row + 1, max_row=header_row + len(df_gunluk))
-        for col in [2, 3, 5, 7]:
+        for col in [2, 3, 5, 7, 9]:
             d = Reference(ws, min_col=col, min_row=header_row, max_row=header_row + len(df_gunluk))
             chart.add_data(d, titles_from_data=True)
         chart.set_categories(cats)
@@ -1451,6 +1453,8 @@ def excel_tahmin_uret():
         chart.series[1].graphicalProperties.line.solidFill = "2E75B6"
         chart.series[2].graphicalProperties.line.solidFill = "ED7D31"
         chart.series[3].graphicalProperties.line.solidFill = "548235"
+        chart.series[4].graphicalProperties.line.solidFill = "7030A0"
+        chart.series[4].graphicalProperties.line.width = 28000
         ws.add_chart(chart, "A3")
         
         df_final.to_excel(writer, sheet_name="Saatlik Detay", index=False, startrow=21)
@@ -1459,8 +1463,8 @@ def excel_tahmin_uret():
         ws2["A1"].font = Font(bold=True, size=13, color="1F4E78")
         ws2["A2"] = "Siyah = Gerceklesen | Mavi = Klasik | Turuncu = Prophet | Yesil = Akilli v1 - Tuketim tahmini sadece Prophet ile"
         ws2["A2"].font = Font(italic=True, size=10, color="595959")
-        ws2.merge_cells("A1:J1")
-        ws2.merge_cells("A2:J2")
+        ws2.merge_cells("A1:L1")
+        ws2.merge_cells("A2:L2")
         header_row2 = 22
         for cell in ws2[header_row2]:
             cell.font = Font(bold=True, color="FFFFFF")
@@ -1468,8 +1472,8 @@ def excel_tahmin_uret():
             cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         ws2.row_dimensions[header_row2].height = 30
         ws2.freeze_panes = "A23"
-        ws2.auto_filter.ref = f"A{header_row2}:J{header_row2 + len(df_final)}"
-        genislik_s = [12, 8, 17, 17, 11, 17, 11, 17, 11, 18]
+        ws2.auto_filter.ref = f"A{header_row2}:L{header_row2 + len(df_final)}"
+        genislik_s = [12, 8, 17, 17, 11, 17, 11, 17, 11, 17, 11, 18]
         for i, w in enumerate(genislik_s, start=1):
             ws2.column_dimensions[get_column_letter(i)].width = w
         for r in range(23, 23 + len(df_final)):
@@ -1480,8 +1484,10 @@ def excel_tahmin_uret():
             ws2.cell(row=r, column=7).number_format = pct_format
             ws2.cell(row=r, column=8).number_format = tl_format
             ws2.cell(row=r, column=9).number_format = pct_format
-            ws2.cell(row=r, column=10).number_format = mwh_format
-            for c in [5, 7, 9]:
+            ws2.cell(row=r, column=10).number_format = tl_format
+            ws2.cell(row=r, column=11).number_format = pct_format
+            ws2.cell(row=r, column=12).number_format = mwh_format
+            for c in [5, 7, 9, 11]:
                 boya_dogruluk(ws2, r, c)
         chart2 = LineChart()
         chart2.title = "Saatlik Fiyat - Gerceklesen vs 3 Model (240 Saat)"
@@ -1491,7 +1497,7 @@ def excel_tahmin_uret():
         chart2.width = 24
         chart2.style = 2
         cats2 = Reference(ws2, min_col=1, min_row=header_row2 + 1, max_row=header_row2 + len(df_final))
-        for col in [3, 4, 6, 8]:
+        for col in [3, 4, 6, 8, 10]:
             d = Reference(ws2, min_col=col, min_row=header_row2, max_row=header_row2 + len(df_final))
             chart2.add_data(d, titles_from_data=True)
         chart2.set_categories(cats2)
@@ -1500,6 +1506,8 @@ def excel_tahmin_uret():
         chart2.series[1].graphicalProperties.line.solidFill = "2E75B6"
         chart2.series[2].graphicalProperties.line.solidFill = "ED7D31"
         chart2.series[3].graphicalProperties.line.solidFill = "548235"
+        chart2.series[4].graphicalProperties.line.solidFill = "7030A0"
+        chart2.series[4].graphicalProperties.line.width = 28000
         ws2.add_chart(chart2, "A3")
 
 
