@@ -4,3 +4,11 @@ venv/
 __pycache__/
 *.pyc
 *.png
+_arsiv/
+__pycache__/
+tahmin_log.csv
+.eptr2-tgt
+bol.py
+bol2.py
+bol3.py
+*.pyc
