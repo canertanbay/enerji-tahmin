@@ -707,14 +707,19 @@ if talep_df is not None and rt_df_arz is not None and len(talep_df) > 0 and len(
     if len(birlesik) > 0:
         birlesik["fark"] = birlesik["total"] - birlesik["talep_mw"]
         birlesik["saat"] = birlesik["ds"].dt.hour
-        # Son saat: en son ortak saat
-        son = birlesik.sort_values("ds").tail(1).iloc[0]
+        # Bugunun rt-gen'i eksik geliyor, son TAMAMLANMIS gunu al: dun 23:00'e kadar
+        bugun_bas = pd.Timestamp.now(TR).replace(tzinfo=None).normalize()
+        tamamlanmis = birlesik[birlesik["ds"] < bugun_bas]
+        if len(tamamlanmis) == 0:
+            tamamlanmis = birlesik
+        # Son saat: en son tamamlanmis saat
+        son = tamamlanmis.sort_values("ds").tail(1).iloc[0]
         # Gecmis: ayni saat + ayni gun tipi (hafta ici / hafta sonu)
         son_hafta_sonu = son["ds"].weekday() >= 5
-        gecmis = birlesik[
-            (birlesik["ds"] < son["ds"] - pd.Timedelta(hours=20)) &
-            (birlesik["saat"] == son["ds"].hour) &
-            ((birlesik["ds"].dt.weekday >= 5) == son_hafta_sonu)
+        gecmis = tamamlanmis[
+            (tamamlanmis["ds"] < son["ds"] - pd.Timedelta(hours=20)) &
+            (tamamlanmis["saat"] == son["ds"].hour) &
+            ((tamamlanmis["ds"].dt.weekday >= 5) == son_hafta_sonu)
         ].tail(14)
         normal_fark = gecmis["fark"].mean() if len(gecmis) > 0 else son["fark"]
         anomali = son["fark"] - normal_fark
