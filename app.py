@@ -728,6 +728,13 @@ if talep_df is not None and rt_df_arz is not None and len(talep_df) > 0 and len(
         st.markdown(f'<div class="enertiks-kutu kutu-uyari">Denge ({saat_str}): Arz {arz:,.0f} MW - Talep {talep:,.0f} MW = {fark:,.0f} MW ACIK var</div>'.replace(",", "."), unsafe_allow_html=True)
 
 
+    if len(birlesik) > 0:
+    t2 = birlesik[birlesik["ds"].dt.date == pd.Timestamp.now(TR).date()].copy()
+    t2["Fark"] = t2["total"] - t2["talep_mw"]
+    t2["Saat"] = t2["ds"].dt.strftime("%H:00")
+    st.dataframe(t2[["Saat", "total", "talep_mw", "Fark"]], use_container_width=True, hide_index=True)
+
+
 
 st.markdown("#### Canli Uretim - Kaynak Bazli")
 
