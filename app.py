@@ -646,7 +646,7 @@ if 'df_t1_arz' in locals() and len(ek_santraller) > 0:
 
 # Canli uretim - rt-gen
 @st.cache_data(ttl=900)
-def epias_rt_gen_arz(gun=2):
+def epias_rt_gen_arz(gun=14):
     try:
         from eptr2 import EPTR2
         email = st.secrets.get("EPIAS_EMAIL", "")
@@ -668,7 +668,7 @@ st.caption(f"Veri kaynagi: EPIAS rt-gen | {rt_mesaj_arz}")
 # FAZ 2 - TALEP (load-plan) + ARZ-TALEP DENGESI
 # ============================================================
 @st.cache_data(ttl=900)
-def epias_load_plan(gun=2):
+def epias_load_plan(gun=14):
     try:
         from eptr2 import EPTR2
         email = st.secrets.get("EPIAS_EMAIL", "")
@@ -709,11 +709,13 @@ if talep_df is not None and rt_df_arz is not None and len(talep_df) > 0 and len(
         birlesik["saat"] = birlesik["ds"].dt.hour
         # Son saat: en son ortak saat
         son = birlesik.sort_values("ds").tail(1).iloc[0]
-        # Gecmis 7 gun, ayni saat, ayni farkin ortalamasi
+        # Gecmis: ayni saat + ayni gun tipi (hafta ici / hafta sonu)
+        son_hafta_sonu = son["ds"].weekday() >= 5
         gecmis = birlesik[
             (birlesik["ds"] < son["ds"] - pd.Timedelta(hours=20)) &
-            (birlesik["saat"] == son["ds"].hour)
-        ].tail(7)
+            (birlesik["saat"] == son["ds"].hour) &
+            ((birlesik["ds"].dt.weekday >= 5) == son_hafta_sonu)
+        ].tail(14)
         normal_fark = gecmis["fark"].mean() if len(gecmis) > 0 else son["fark"]
         anomali = son["fark"] - normal_fark
         saat_str = pd.to_datetime(son["ds"]).strftime("%d.%m.%Y %H:00")
