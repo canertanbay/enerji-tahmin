@@ -352,29 +352,26 @@ def model_akilli_tahmin(ptf, hava_df, baslangic, bitis):
 
 
 
-    def talep_ozellik_hazirla():
-            # v2 icin: FAZ 2 siralamasina bagli kalmadan, kendi basina load-plan ceker
-            try:
-                from eptr2 import EPTR2
-                email = st.secrets.get("EPIAS_EMAIL", "")
-                password = st.secrets.get("EPIAS_PASSWORD", "")
-                if not email or not password:
-                    return {}, 40000.0
-                eptr = EPTR2(username=email, password=password, recycle_tgt=True)
-                bugun = datetime.datetime.now(TR).date()
-                bas = bugun - datetime.timedelta(days=90)
-                bit = bugun + datetime.timedelta(days=2)
-                df_ham = eptr.call("load-plan", start_date=str(bas), end_date=str(bit))
-                if df_ham is None or len(df_ham) == 0:
-                    return {}, 40000.0
-                t_df = df_ham.copy()
-                t_df["ds"] = pd.to_datetime(t_df["date"])
-                t_df["talep_mw"] = pd.to_numeric(t_df["lep"], errors="coerce")
-                t_df = t_df[["ds", "talep_mw"]].dropna().sort_values("ds")
-            except Exception:
-                return {}, 40000.0
-            if len(t_df) == 0:
-                return {}, 40000.0
+    
+def model_akilli_v2_egit(ptf, hava_df):
+    global talep_ozellik, talep_ort
+    if 'talep_ozellik' not in globals() or len(talep_ozellik) == 0:
+        talep_ozellik = {}
+        talep_ort = 40000.0
+        try:
+            from eptr2 import EPTR2
+            email = st.secrets.get("EPIAS_EMAIL", "")
+            password = st.secrets.get("EPIAS_PASSWORD", "")
+            eptr = EPTR2(username=email, password=password, recycle_tgt=True)
+            bugun = datetime.datetime.now(TR).date()
+            bas = bugun - datetime.timedelta(days=90)
+            bit = bugun + datetime.timedelta(days=2)
+            df_ham = eptr.call("load-plan", start_date=str(bas), end_date=str(bit))
+            t_df = df_ham.copy()
+            t_df["ds"] = pd.to_datetime(t_df["date"])
+            t_df["talep_mw"] = pd.to_numeric(t_df["lep"], errors="coerce")
+            t_df = t_df[["ds", "talep_mw"]].dropna().sort_values("ds")
+            talep_ort = float(t_df["talep_mw"].mean())
             t_oz = t_df.copy()
             t_oz["ds"] = pd.to_datetime(t_oz["ds"])
             try:
@@ -385,18 +382,12 @@ def model_akilli_tahmin(ptf, hava_df, baslangic, bitis):
             t_oz = t_oz.sort_values("ds")
             t_oz["saat"] = t_oz["ds"].dt.hour
             t_oz["hafta_sonu"] = t_oz["ds"].dt.weekday >= 5
-            oz = {}
             for _, r in t_oz.iterrows():
                 gec = t_oz[(t_oz["ds"] < r["ds"] - pd.Timedelta(hours=20)) & (t_oz["saat"] == r["saat"]) & (t_oz["hafta_sonu"] == r["hafta_sonu"])].tail(7)
                 normal = gec["talep_mw"].mean() if len(gec) > 0 else r["talep_mw"]
-                oz[pd.Timestamp(r["ds"])] = (float(r["talep_mw"]), float(r["talep_mw"] - normal))
-            return oz, float(t_df["talep_mw"].mean())
-
-@st.cache_resource
-def model_akilli_v2_egit(ptf, hava_df):
-    global talep_ozellik, talep_ort
-    if 'talep_ozellik' not in globals() or len(talep_ozellik) == 0:
-        talep_ozellik, talep_ort = talep_ozellik_hazirla()
+                talep_ozellik[pd.Timestamp(r["ds"])] = (float(r["talep_mw"]), float(r["talep_mw"] - normal))
+        except Exception:
+            pass
     from sklearn.ensemble import HistGradientBoostingRegressor
     df = ptf.copy()
     df = pd.merge(df, hava_df, on='ds', how='left')
@@ -420,9 +411,7 @@ def model_akilli_v2_egit(ptf, hava_df):
     return model, df.tail(1)['trend'].values[0], df.tail(200)
 
 def model_akilli_v2_tahmin(ptf, hava_df, baslangic, bitis):
-    global talep_ozellik, talep_ort
-    if 'talep_ozellik' not in globals() or len(talep_ozellik) == 0:
-        talep_ozellik, talep_ort = talep_ozellik_hazirla()
+        # talep sozlugu egitimde olusur, burada tekrar cagirmaya gerek yok
     try:
         model, son_trend, son_veri = model_akilli_v2_egit(ptf, hava_df)
         saatler = pd.date_range(start=baslangic, end=bitis, freq='h')
