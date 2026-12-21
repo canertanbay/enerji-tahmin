@@ -1169,7 +1169,11 @@ def excel_tahmin_uret():
             for c in [5, 7, 9]:
                 cell = ws.cell(row=r, column=c)
                 v = cell.value
-                if pd.isna(v):
+                if v is None or (isinstance(v, float) and pd.isna(v)):
+                    continue
+                try:
+                    v = float(str(v).replace("%", "").replace(",", ".").strip())
+                except:
                     continue
                 if v >= 95:
                     cell.fill = PatternFill("solid", fgColor="C6EFCE")
