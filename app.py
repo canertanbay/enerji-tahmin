@@ -737,6 +737,38 @@ if talep_df is not None and rt_df_arz is not None and len(talep_df) > 0 and len(
         st.markdown(f'<div class="enertiks-kutu kutu-uyari">Denge ({saat_str}): Ham fark {fark:,.0f} MW | Bu saate gore normalden {-anomali:,.0f} MW daha DAR</div>'.replace(",", "."), unsafe_allow_html=True)
 
 
+# --- Talep Grafiği: Gelecek 48 Saat ---
+if talep_df is not None and len(talep_df) > 0:
+    st.markdown("#### Talep Tahmini - Gelecek 48 Saat")
+    simdi = pd.Timestamp.now(TR).replace(tzinfo=None)
+    # talep_df'deki ds tz'siz olmali, degilse cevir
+    t_grafik = talep_df.copy()
+    t_grafik["ds"] = pd.to_datetime(t_grafik["ds"])
+    try:
+        t_grafik["ds"] = t_grafik["ds"].dt.tz_convert(TR).dt.tz_localize(None)
+    except Exception:
+        pass
+    gelecek = t_grafik[(t_grafik["ds"] >= simdi) & (t_grafik["ds"] <= simdi + pd.Timedelta(hours=48))].sort_values("ds")
+    if len(gelecek) > 0:
+        import plotly.express as px
+        fig_talep = px.line(
+            gelecek,
+            x="ds",
+            y="talep_mw",
+            title="",
+            labels={"ds": "Saat", "talep_mw": "Talep (MW)"},
+        )
+        fig_talep.update_traces(line=dict(color="#1f77b4", width=2.5), mode="lines+markers", marker=dict(size=4))
+        fig_talep.update_layout(height=320, margin=dict(l=10, r=10, t=10, b=10), hovermode="x unified")
+        st.plotly_chart(fig_talep, use_container_width=True)
+        # En yuksek / en dusuk saati soyleyelim
+        en_yuksek = gelecek.loc[gelecek["talep_mw"].idxmax()]
+        en_dusuk = gelecek.loc[gelecek["talep_mw"].idxmin()]
+        st.caption(f"Gelecek 48 saatte en yüksek talep: {en_yuksek['talep_mw']:,.0f} MW ({pd.to_datetime(en_yuksek['ds']).strftime('%d.%m %H:00')}) | En düşük: {en_dusuk['talep_mw']:,.0f} MW ({pd.to_datetime(en_dusuk['ds']).strftime('%d.%m %H:00')})".replace(",", "."))
+    else:
+        st.caption("Gelecek 48 saat için talep verisi bulunamadı.")
+
+
 st.markdown("#### Canli Uretim - Kaynak Bazli")
 
 # --- Basliklari Turkcelestir ---
