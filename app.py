@@ -693,7 +693,7 @@ talep_df, talep_mesaj = epias_load_plan()
 st.caption(f"Talep kaynagi: EPIAS load-plan | {talep_mesaj}")
 
 
-# --- Arz-Talep Dengesi - Ayni saat karsilastirmasi ---
+# --- Arz-Talep Dengesi: Ham fark degil, ANOMALI ---
 if talep_df is not None and rt_df_arz is not None and len(talep_df) > 0 and len(rt_df_arz) > 0:
     # Saatleri esitle: ikisi de TR, tz'siz
     t_df = talep_df.copy()
@@ -705,28 +705,29 @@ if talep_df is not None and rt_df_arz is not None and len(talep_df) > 0 and len(
         r_df["ds"] = r_df["ds"].dt.tz_convert(TR).dt.tz_localize(None) if r_df["ds"].dt.tz is not None else r_df["ds"]
     birlesik = pd.merge(r_df[["ds", "total"]], t_df[["ds", "talep_mw"]], on="ds", how="inner")
     if len(birlesik) > 0:
-        # Son saatler yarim kalmis olabilir, 3 saat geriden al + aykiri degeri at
-        kesme = pd.Timestamp.now(TR).replace(tzinfo=None) - pd.Timedelta(hours=3)
-        tamam = birlesik[birlesik["ds"] <= kesme].copy()
-        if len(tamam) == 0:
-            tamam = birlesik.copy()
-        tamam["fark_tmp"] = tamam["total"] - tamam["talep_mw"]
-        # -5000'den buyuk acik, veri hatasidir, at
-        tamam = tamam[tamam["fark_tmp"] > -5000]
-        if len(tamam) == 0:
-            tamam = birlesik.copy()
-        son = tamam.sort_values("ds").tail(1).iloc[0]
+        birlesik["fark"] = birlesik["total"] - birlesik["talep_mw"]
+        birlesik["saat"] = birlesik["ds"].dt.hour
+        # Son saat: en son ortak saat
+        son = birlesik.sort_values("ds").tail(1).iloc[0]
+        # Gecmis 7 gun, ayni saat, ayni farkin ortalamasi
+        gecmis = birlesik[
+            (birlesik["ds"] < son["ds"] - pd.Timedelta(hours=20)) &
+            (birlesik["saat"] == son["ds"].hour)
+        ].tail(7)
+        normal_fark = gecmis["fark"].mean() if len(gecmis) > 0 else son["fark"]
+        anomali = son["fark"] - normal_fark
+        saat_str = pd.to_datetime(son["ds"]).strftime("%d.%m.%Y %H:00")
         arz = float(son["total"])
         talep = float(son["talep_mw"])
-        fark = arz - talep
-        saat_str = pd.to_datetime(son["ds"]).strftime("%d.%m.%Y %H:00")
+        fark = float(son["fark"])
     else:
         arz, talep, fark, saat_str = 0, 0, 0, "-"
-    if fark >= 0:
-        st.markdown(f'<div class="enertiks-kutu kutu-basarili">Denge ({saat_str}): Arz {arz:,.0f} MW - Talep {talep:,.0f} MW = +{fark:,.0f} MW FAZLA var</div>'.replace(",", "."), unsafe_allow_html=True)
+        anomali = 0
+        normal_fark = 0
+    if anomali >= 0:
+        st.markdown(f'<div class="enertiks-kutu kutu-basarili">Denge ({saat_str}): Ham fark {fark:,.0f} MW | Bu saate gore normalden {anomali:,.0f} MW daha BOL var</div>'.replace(",", "."), unsafe_allow_html=True)
     else:
-        st.markdown(f'<div class="enertiks-kutu kutu-uyari">Denge ({saat_str}): Arz {arz:,.0f} MW - Talep {talep:,.0f} MW = {fark:,.0f} MW ACIK var</div>'.replace(",", "."), unsafe_allow_html=True)
-
+        st.markdown(f'<div class="enertiks-kutu kutu-uyari">Denge ({saat_str}): Ham fark {fark:,.0f} MW | Bu saate gore normalden {-anomali:,.0f} MW daha DAR</div>'.replace(",", "."), unsafe_allow_html=True)
 
 # --- GECICI TESHIS: Bugun saat saat fark ---
 try:
@@ -737,6 +738,7 @@ try:
     st.dataframe(t2[["Saat", "total", "talep_mw", "Fark"]], use_container_width=True, hide_index=True)
 except Exception as e:
     st.caption(f"Teshis gosterilemedi: {e}")
+    st.caption("Not: Gündüz farkın büyümesi normal. Çatı güneşleri şebekeye uğramadan tüketiliyor, rt-gen'de görünmüyor. O yüzden ham farka değil, saate göre normale bakıyoruz.")
 
 
 
