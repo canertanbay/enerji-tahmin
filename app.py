@@ -750,17 +750,7 @@ if talep_df is not None and len(talep_df) > 0:
         pass
     gelecek = t_grafik[(t_grafik["ds"] >= simdi) & (t_grafik["ds"] <= simdi + pd.Timedelta(hours=48))].sort_values("ds")
     if len(gelecek) > 0:
-        import plotly.express as px
-        fig_talep = px.line(
-            gelecek,
-            x="ds",
-            y="talep_mw",
-            title="",
-            labels={"ds": "Saat", "talep_mw": "Talep (MW)"},
-        )
-        fig_talep.update_traces(line=dict(color="#1f77b4", width=2.5), mode="lines+markers", marker=dict(size=4))
-        fig_talep.update_layout(height=320, margin=dict(l=10, r=10, t=10, b=10), hovermode="x unified")
-        st.plotly_chart(fig_talep, use_container_width=True)
+        st.line_chart(gelecek.set_index("ds")["talep_mw"], height=320)
         # En yuksek / en dusuk saati soyleyelim
         en_yuksek = gelecek.loc[gelecek["talep_mw"].idxmax()]
         en_dusuk = gelecek.loc[gelecek["talep_mw"].idxmin()]
