@@ -1151,11 +1151,11 @@ def excel_tahmin_uret():
         ws.row_dimensions[header_row].height = 30
         ws.freeze_panes = "A23"
         ws.auto_filter.ref = f"A{header_row}:J{header_row + len(df_final)}"
-        genislik = [12, 8, 20, 18, 16, 18, 16, 18, 16, 20]
+        genislik = [12, 8, 17, 17, 11, 17, 11, 17, 11, 18]
         for i, w in enumerate(genislik, start=1):
             ws.column_dimensions[get_column_letter(i)].width = w
-        tl_format = '#.##0,00 "₺"'
-        mwh_format = '#.##0 " MWh"'
+        tl_format = '#,##0.00 "₺"'
+        mwh_format = '#,##0 " MWh"'
         pct_format = '0.0"%"'
         for r in range(23, 23 + len(df_final)):
             ws.cell(row=r, column=3).number_format = tl_format
