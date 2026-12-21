@@ -449,7 +449,7 @@ if ptf is not None:
         df_k = model_klasik(ptf, hedef_bas, hedef_bitis)
         df_p = model_prophet_tahmin(ptf, hedef_bas, hedef_bitis)
         df_a = model_akilli_tahmin(ptf, hava_df, hedef_bas, hedef_bitis)
-        df_a2 = model_akilli_v2_tahmin(ptf, hava_df, hedef_bas, hedef_bitis)
+        df_a2 = model_akilli_v2_tahmin(ptf, hava_df, baslangic, bitis)
         hedef_all = df_k.merge(df_p, on='ds').merge(df_a, on='ds').merge(df_a2, on='ds')
         hedef_all['Ortalama'] = hedef_all[['Klasik','Prophet','Akilli']].mean(axis=1)
     c1, c2, c3, c4 = st.columns(4)
@@ -478,9 +478,9 @@ def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik, tablo_goster=True, t
         df_p = model_prophet_tahmin(ptf, baslangic, bitis)
         df_a = model_akilli_tahmin(ptf, hava_df, baslangic, bitis)
         df_a2 = model_akilli_v2_tahmin(ptf, hava_df, baslangic, bitis)
-    birlesik = gercek.merge(df_k, on='ds', how='outer').merge(df_p, on='ds', how='outer').merge(df_a, on='ds', how='outer').sort_values('ds').merge(df_a2, on='ds', how='outer')
+    birlesik = gercek.merge(df_k, on='ds', how='outer').merge(df_p, on='ds', how='outer').merge(df_a, on='ds', how='outer').merge(df_a2, on='ds', how='outer').sort_values('ds')
     birlesik.loc[birlesik['ds'] > ptf['ds'].max(), 'Gercek'] = np.nan
-    for col in ['Klasik','Prophet','Akilli']:
+    for col in ['Klasik','Prophet','Akilli','Akilli_v2']:
         birlesik[f'{col}_Dogruluk'] = birlesik.apply(lambda r: dogruluk_hesapla(r[col], r['Gercek']), axis=1)
     def iki_dogruluk(gercek_serisi, tahmin_serisi):
         gecerli = pd.DataFrame({'g': gercek_serisi, 't': tahmin_serisi}).dropna()
@@ -494,7 +494,8 @@ def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik, tablo_goster=True, t
         k_gunluk, k_saatlik = iki_dogruluk(gecerli['Gercek'], gecerli['Klasik'])
         p_gunluk, p_saatlik = iki_dogruluk(gecerli['Gercek'], gecerli['Prophet'])
         a_gunluk, a_saatlik = iki_dogruluk(gecerli['Gercek'], gecerli['Akilli'])
-        st.info(f"Gecmiste ortalama dogruluk (Günlük Ort. / Saatlik Ort.) - Klasik: %{k_gunluk:.1f} / %{k_saatlik:.1f} | Prophet: %{p_gunluk:.1f} / %{p_saatlik:.1f} | Akilli: %{a_gunluk:.1f} / %{a_saatlik:.1f}")
+        a2_gunluk, a2_saatlik = iki_dogruluk(gecerli['Gercek'], gecerli['Akilli_v2'])
+        st.info(f"Gecmiste ortalama dogruluk (Günlük Ort. / Saatlik Ort.) - Klasik: %{k_gunluk:.1f} / %{k_saatlik:.1f} | Prophet: %{p_gunluk:.1f} / %{p_saatlik:.1f} | Akilli: %{a_gunluk:.1f} / %{a_saatlik:.1f} | Akilli v2: %{a2_gunluk:.1f} / %{a2_saatlik:.1f}")
         st.caption("Soldaki değer: Günlük Ortalama Doğruluk | Sağdaki değer: Saatlik Doğrulukların Ortalaması")
     for col in ['Gercek','Klasik','Prophet','Akilli']:
         birlesik[f'{col}_TL'] = birlesik[col].apply(fmt)
@@ -511,10 +512,11 @@ def uc_model_grafik(ptf, hava_df, baslangic, bitis, baslik, tablo_goster=True, t
     l_klasik = base.mark_line(color='#1f77b4', strokeWidth=1.8).encode(y=alt.Y('Klasik:Q'), tooltip=tooltip_list)
     l_prophet = base.mark_line(color='#FF7F0E', strokeWidth=1.8).encode(y=alt.Y('Prophet:Q'), tooltip=tooltip_list)
     l_akilli = base.mark_line(color='#2CA02C', strokeWidth=1.8).encode(y=alt.Y('Akilli:Q'), tooltip=tooltip_list)
+    l_akilli_v2 = base.mark_line(color='#9467BD', strokeWidth=1.8, strokeDash=[4,4]).encode(y=alt.Y('Akilli_v2:Q'), tooltip=tooltip_list)
     bugun_rule = alt.Chart(pd.DataFrame({'x': [pd.Timestamp(simdi_naive)]})).mark_rule(color='red', strokeDash=[6,4]).encode(x='x:T')
-    chart = (l_gercek + l_klasik + l_prophet + l_akilli + bugun_rule).properties(height=420).interactive()
+    chart = (l_gercek + l_klasik + l_prophet + l_akilli + l_akilli_v2 + bugun_rule).properties(height=420).interactive()
     st.altair_chart(chart, use_container_width=True)
-    st.markdown("**Siyah = Gercek** &nbsp; **Mavi = Klasik** &nbsp; **Turuncu = Prophet** &nbsp; **Yesil = Akilli (Hava)** &nbsp; **Kirmizi = Su An**")
+    st.markdown("**Siyah = Gercek** &nbsp; **Mavi = Klasik** &nbsp; **Turuncu = Prophet** &nbsp; **Yesil = Akilli (Hava)** &nbsp; **Mor = Akilli v2 (Talep)** &nbsp; **Kirmizi = Su An**")
     if not tablo_goster:
         return birlesik
     def renkli_hucre(fiyat, dogruluk):
