@@ -370,38 +370,26 @@ def model_akilli_tahmin(ptf, hava_df, baslangic, bitis):
         st.warning(f"Akilli model calismadi: {e}")
         return pd.DataFrame({'ds': pd.date_range(start=baslangic, end=bitis, freq='h'), 'Akilli': np.nan})
 
-
     def excel_tahmin_uret():
     """Onceki 3 gun + Bugun + Gelecek 6 gun = 10 gun / 240 saat"""
     bugun = pd.Timestamp(simdi.date())
     baslangic = bugun - pd.Timedelta(days=3)
     bitis = bugun + pd.Timedelta(days=6) + pd.Timedelta(hours=23)
-
     saatler = pd.date_range(start=baslangic, end=bitis, freq='h')
-
-    # Mevcut modelleri aynen kullan - tekrar egitme
     df_k = model_klasik(ptf, baslangic, bitis)
     df_p = model_prophet_tahmin(ptf, baslangic, bitis)
     df_a = model_akilli_tahmin(ptf, hava_df, baslangic, bitis)
-    # Tuketim icin de ayni modeller, ama tuketim_df ile
-    df_tuk_k = model_klasik(tuketim_df, baslangic, bitis)
     df_tuk_p = model_prophet_tahmin(tuketim_df, baslangic, bitis)
-
     df_out = pd.DataFrame({'ds': saatler})
     df_out = df_out.merge(df_k, on='ds', how='left').merge(df_p, on='ds', how='left').merge(df_a, on='ds', how='left')
-    # Tuketim tahmini icin Prophet'i al - tabloda en iyisi oydu
     df_out = df_out.merge(df_tuk_p.rename(columns={'Prophet': 'Tahmini_Tuketim'}), on='ds', how='left')
-
-    # Gerceklesen PTF - ptf'den eslestir
     df_gercek = ptf[['ds','y']].rename(columns={'y': 'Gerceklesen_PTF'})
     df_out = df_out.merge(df_gercek, on='ds', how='left')
     df_out['Ortalama'] = df_out[['Klasik','Prophet','Akilli']].mean(axis=1)
-
     df_out['Tarih'] = df_out['ds'].dt.strftime("%d.%m.%Y")
     df_out['Saat'] = df_out['ds'].dt.strftime("%H:00")
     df_final = df_out[["Tarih","Saat","Gerceklesen_PTF","Tahmini_Tuketim","Klasik","Prophet","Akilli","Ortalama"]].copy()
     df_final.columns = ["Tarih","Saat","Gerceklesen PTF (TL/MWh)","Tahmini Tuketim (MWh)","Klasik (TL/MWh)","Prophet (TL/MWh)","Akilli v1 (TL/MWh)","Ortalama (TL/MWh)"]
-
     output = io.BytesIO()
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
         df_final.to_excel(writer, sheet_name="Tahmin", index=False)
@@ -419,6 +407,7 @@ def model_akilli_tahmin(ptf, hava_df, baslangic, bitis):
         ws.add_chart(chart, "J2")
     output.seek(0)
     return output.getvalue()
+
 
 st.markdown(f"### Bugunku Oneri - {hedef_str} Icin")
 st.caption(f"Gun dongumuz 13:00. Su an {simdi.strftime('%H:%M')}. {hedef_aciklama}")
