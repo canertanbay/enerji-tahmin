@@ -1527,7 +1527,7 @@ with st.sidebar:
                 st.download_button(
                     label="⬇️ 10 Günlük Tahmini İndir (.xlsx)",
                     data=excel_bytes,
-                    file_name=f"fiyat_tahmin_10gun_{pd.Timestamp.now().strftime('%Y%m%d_%H%M')}.xlsx",
+                    file_name=f"fiyat_tahmin_10gun_{simdi.strftime('%Y%m%d_%H%M')}.xlsx",
                     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     use_container_width=True,
                     key="excel_download_btn"
