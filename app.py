@@ -542,7 +542,6 @@ SANTRALLER = [
 # Guc degerleri TEIAS / EPİAŞ kurulu guc listelerinden yaklasik, sunum icin yeterli
 ek_santraller = [
     # --- GES - En buyuk gunesler ---
-    {"ad": "Karapinar GES (Kalyon)", "il": "Konya", "tip": "GES", "bolge": "Ic Anadolu", "guc_mw": 1350},
     {"ad": "Kalyon GES 2", "il": "Konya", "tip": "GES", "bolge": "Ic Anadolu", "guc_mw": 270},
     {"ad": "Ankara GES Kumul", "il": "Ankara", "tip": "GES", "bolge": "Ic Anadolu", "guc_mw": 180},
     {"ad": "Sanliurfa GES Kumul", "il": "Sanliurfa", "tip": "GES", "bolge": "Guneydogu", "guc_mw": 420},
@@ -607,14 +606,31 @@ ek_santraller = [
     {"ad": "Hatay RES Ek", "il": "Hatay", "tip": "RES", "bolge": "Akdeniz", "guc_mw": 340},
     {"ad": "Elazig RES Kumul", "il": "Elazig", "tip": "RES", "bolge": "Dogu", "guc_mw": 260},
     {"ad": "Erzurum RES Kumul", "il": "Erzurum", "tip": "RES", "bolge": "Dogu", "guc_mw": 240},
+    
+        # --- FAZ 3 - Kapsamayi %80'e cikar - Tier 2'den transfer ---
+    {"ad": "Denizli GES Kumul", "il": "Denizli", "tip": "GES", "bolge": "Ege", "guc_mw": 550},
+    {"ad": "Mugla GES Kumul", "il": "Mugla", "tip": "GES", "bolge": "Ege", "guc_mw": 520},
+    {"ad": "Aydin GES Kumul", "il": "Aydin", "tip": "GES", "bolge": "Ege", "guc_mw": 480},
+    {"ad": "Manisa GES Kumul", "il": "Manisa", "tip": "GES", "bolge": "Ege", "guc_mw": 460},
+    {"ad": "Corum GES Kumul", "il": "Corum", "tip": "GES", "bolge": "Karadeniz", "guc_mw": 420},
+    {"ad": "Kirsehir GES Kumul", "il": "Kirsehir", "tip": "GES", "bolge": "Ic Anadolu", "guc_mw": 380},
+    {"ad": "Kutahya GES Kumul", "il": "Kutahya", "tip": "GES", "bolge": "Ege", "guc_mw": 360},
+    {"ad": "Afyon GES Ek", "il": "Afyonkarahisar", "tip": "GES", "bolge": "Ege", "guc_mw": 340},
+    {"ad": "Edirne GES Kumul", "il": "Edirne", "tip": "GES", "bolge": "Marmara", "guc_mw": 340},
+    {"ad": "Kutahya RES Kumul", "il": "Kutahya", "tip": "RES", "bolge": "Ege", "guc_mw": 420},
+    {"ad": "Afyon RES Kumul", "il": "Afyonkarahisar", "tip": "RES", "bolge": "Ege", "guc_mw": 380},
+    {"ad": "Denizli RES Kumul", "il": "Denizli", "tip": "RES", "bolge": "Ege", "guc_mw": 360},
+    {"ad": "Mugla RES Ek", "il": "Mugla", "tip": "RES", "bolge": "Ege", "guc_mw": 340},
+    {"ad": "Corum RES Kumul", "il": "Corum", "tip": "RES", "bolge": "Karadeniz", "guc_mw": 300},
+
 ]
 TIER2_TOPLU = [
-    {"tip": "RES", "bolge": "Ege", "adet": 142, "toplam_guc_mw": 1850, "arizali_mw": 45},
-    {"tip": "RES", "bolge": "Marmara", "adet": 118, "toplam_guc_mw": 1620, "arizali_mw": 30},
-    {"tip": "RES", "bolge": "İç Anadolu", "adet": 96, "toplam_guc_mw": 980, "arizali_mw": 12},
-    {"tip": "GES", "bolge": "İç Anadolu", "adet": 1250, "toplam_guc_mw": 4200, "arizali_mw": 20},
-    {"tip": "GES", "bolge": "Akdeniz", "adet": 890, "toplam_guc_mw": 2800, "arizali_mw": 15},
-    {"tip": "GES", "bolge": "Ege", "adet": 640, "toplam_guc_mw": 1900, "arizali_mw": 10},
+    {"tip": "RES", "bolge": "Ege", "adet": 142, "toplam_guc_mw": 1050, "arizali_mw": 45},
+    {"tip": "RES", "bolge": "Marmara", "adet": 118, "toplam_guc_mw": 1020, "arizali_mw": 30},
+    {"tip": "RES", "bolge": "İç Anadolu", "adet": 96, "toplam_guc_mw": 580, "arizali_mw": 12},
+    {"tip": "GES", "bolge": "İç Anadolu", "adet": 1250, "toplam_guc_mw": 2500, "arizali_mw": 20},
+    {"tip": "GES", "bolge": "Akdeniz", "adet": 890, "toplam_guc_mw": 1500, "arizali_mw": 15},
+    {"tip": "GES", "bolge": "Ege", "adet": 640, "toplam_guc_mw": 1050, "arizali_mw": 10},
     {"tip": "HES", "bolge": "Karadeniz", "adet": 210, "toplam_guc_mw": 1450, "arizali_mw": 60},
     {"tip": "HES", "bolge": "Doğu", "adet": 180, "toplam_guc_mw": 1100, "arizali_mw": 25},
     {"tip": "BIO/JEO", "bolge": "Tüm Türkiye", "adet": 95, "toplam_guc_mw": 1150, "arizali_mw": 5},
