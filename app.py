@@ -743,6 +743,16 @@ except Exception as e:
     st.caption("Not: Gündüz farkın büyümesi normal. Çatı güneşleri şebekeye uğramadan tüketiliyor, rt-gen'de görünmüyor. O yüzden ham farka değil, saate göre normale bakıyoruz.")
 
 
+# --- GECICI: Son 14 gun 16:00 farki ---
+try:
+    t16 = birlesik[birlesik["saat"] == 16].copy()
+    t16["Gun"] = t16["ds"].dt.strftime("%d.%m %a")
+    st.markdown("#### Teshis - Son 14 Gun 16:00 Farki")
+    st.dataframe(t16[["Gun", "total", "talep_mw", "fark"]].tail(14), use_container_width=True, hide_index=True)
+except Exception as e:
+    st.caption(f"16:00 teshisi gosterilemedi: {e}")
+
+
 
 st.markdown("#### Canli Uretim - Kaynak Bazli")
 
