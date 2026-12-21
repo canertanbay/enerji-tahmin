@@ -56,28 +56,6 @@ try:
 except:
     pass
 
-# --- SOL MENU ---
-with st.sidebar:
-    st.image("https://enertiks.com.tr/assets/images/90179461114057930143.png", width=140)
-    st.markdown("### Enertiks")
-    st.caption("10 günlük Excel indir")
-
-    if st.button("📊 Excel Olarak İndir", use_container_width=True, key="excel_indir_btn"):
-        with st.spinner("240 satırlık tahmin hazırlanıyor..."):
-            try:
-                excel_bytes = excel_tahmin_uret()
-                st.download_button(
-                    label="⬇️ 10 Günlük Tahmini İndir (.xlsx)",
-                    data=excel_bytes,
-                    file_name=f"fiyat_tahmin_10gun_{pd.Timestamp.now().strftime('%Y%m%d_%H%M')}.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    use_container_width=True,
-                    key="excel_download_btn"
-                )
-                st.success("Hazır!")
-            except Exception as e:
-                st.error(f"Hata: {e}")
-
 
 
 st.title("Enerji Fiyat ve Tuketim Dashboard")
@@ -1166,3 +1144,25 @@ except Exception as e:
 def excel_tahmin_uret():
     bugun = pd.Timestamp(simdi.date())
     baslangic = bugun - pd.Timedelta(days=3)
+
+    # --- SOL MENU ---
+with st.sidebar:
+    st.image("https://enertiks.com.tr/assets/images/90179461114057930143.png", width=140)
+    st.markdown("### Enertiks")
+    st.caption("10 günlük Excel indir")
+
+    if st.button("📊 Excel Olarak İndir", use_container_width=True, key="excel_indir_btn"):
+        with st.spinner("240 satırlık tahmin hazırlanıyor..."):
+            try:
+                excel_bytes = excel_tahmin_uret()
+                st.download_button(
+                    label="⬇️ 10 Günlük Tahmini İndir (.xlsx)",
+                    data=excel_bytes,
+                    file_name=f"fiyat_tahmin_10gun_{pd.Timestamp.now().strftime('%Y%m%d_%H%M')}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    use_container_width=True,
+                    key="excel_download_btn"
+                )
+                st.success("Hazır!")
+            except Exception as e:
+                st.error(f"Hata: {e}")
