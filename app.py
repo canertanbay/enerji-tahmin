@@ -750,7 +750,21 @@ if talep_df is not None and len(talep_df) > 0:
         pass
     gelecek = t_grafik[(t_grafik["ds"] >= simdi - pd.Timedelta(hours=48)) & (t_grafik["ds"] <= simdi + pd.Timedelta(hours=48))].sort_values("ds")
     if len(gelecek) > 0:
-        st.line_chart(gelecek.set_index("ds")["talep_mw"], height=320)
+        # Gerceklesen = rt-gen total, Talep = load-plan lep
+        # Ikisini ayni grafikte goster
+        g_chart = gelecek[["ds", "talep_mw"]].copy()
+        r_chart = rt_df_arz.copy()
+        if "date" in r_chart.columns:
+            r_chart["ds"] = pd.to_datetime(r_chart["date"])
+            try:
+                r_chart["ds"] = r_chart["ds"].dt.tz_convert(TR).dt.tz_localize(None)
+            except Exception:
+                pass
+        r_chart = r_chart[["ds", "total"]].rename(columns={"total": "gerceklesen_mw"})
+        birlesik_grafik = pd.merge(g_chart, r_chart, on="ds", how="left")
+        birlesik_grafik = birlesik_grafik.rename(columns={"talep_mw": "Talep (load-plan)", "gerceklesen_mw": "Gerceklesen Uretim (rt-gen)"})
+        st.line_chart(birlesik_grafik.set_index("ds"), height=320)
+
         # En yuksek / en dusuk saati soyleyelim
         en_yuksek = gelecek.loc[gelecek["talep_mw"].idxmax()]
         en_dusuk = gelecek.loc[gelecek["talep_mw"].idxmin()]
